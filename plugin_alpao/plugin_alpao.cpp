@@ -31,6 +31,7 @@ int loop=0;
 #define CLAMP_VAL 0.9
 
 #include <chrono>
+#include <sys/stat.h>
 
 // The Alpao SDK reports errors through return codes and GetLastError(), not exceptions.
 static std::string alpao_last_error(void)
@@ -44,64 +45,95 @@ static std::string alpao_last_error(void)
 static int send_failures = 0;
 static int send_failures_total = 0;
 
-//PLUGIN_API(alpao,init,char *params)
-DECL init(void)
-{
-  spdlog::info("ALPAO DM1");
-  plugin_access_shmem();
-  spdlog::info("ALPAO DM1 OK");
+// The mirror is opened when the UI sends its serial ("M BAX581", read from the XML's
+// MirrorDriver), not in init(): only the UI reads the XML, and it isn't up yet when plugins load.
+static std::string dm_serial; // Serial of the open mirror; empty until opened
 
-#if REAL_AO  
-  // The SDK opens <serial>.acfg and <serial> (binary) from the CURRENT directory; it won't take a
-  // path. So switch to the config folder the engine was started with (NEXTWAVE_CONFIG_DIR_ENV)
-  // just while opening the mirror, then switch back.
-  const char* DM_SERIAL = "BAX581"; // Other mirror: BAX492
+// Open the mirror <serial> from the config folder. The SDK opens <serial>.acfg and <serial>
+// (binary) from the CURRENT directory and won't take a path, so switch to the config folder the
+// engine was started with (NEXTWAVE_CONFIG_DIR_ENV) just while opening, then switch back.
+static bool open_dm(const std::string& serial)
+{
+#if REAL_AO
   char config_dir[1024] = ".";
   GetEnvironmentVariableA(NEXTWAVE_CONFIG_DIR_ENV, config_dir, sizeof(config_dir));
+  std::string acfg = std::string(config_dir) + "/" + serial + ".acfg";
+  struct stat st;
+  if (stat(acfg.c_str(), &st) != 0) {
+	spdlog::error("ALPAO: the XML names mirror {}, but {} doesn't exist. Check MirrorDriver in the XML.", serial, acfg);
+	return false;
+  }
   char old_dir[1024] = "";
   GetCurrentDirectoryA(sizeof(old_dir), old_dir);
   if (!SetCurrentDirectoryA(config_dir))
 	spdlog::error("ALPAO: cannot change to config folder {}", config_dir);
-  dm = new acs::DM( DM_SERIAL );
-  bool dm_ok = (dm!=NULL && acs::DM::Check());
-  std::string dm_err = dm_ok ? "" : alpao_last_error();
+  acs::DM* newdm = new acs::DM( serial.c_str() );
+  bool ok = (newdm!=NULL && acs::DM::Check());
+  std::string err = ok ? "" : alpao_last_error();
   SetCurrentDirectoryA(old_dir);
 
-  if (!dm_ok) {
-	spdlog::error("ALPAO DM {} (in {}) failed to open: {}", DM_SERIAL, config_dir, dm_err);
-	return -1;
-}
-
+  if (!ok) {
+	spdlog::error("ALPAO DM {} (in {}) failed to open: {}", serial, config_dir, err);
+	delete newdm;
+	return false;
+  }
+  dm = newdm;
   num_act = (int)dm->Get( "NbOfActuator" );
-  spdlog::info("ALPAO DM {} (in {}) opened, {} actuators", DM_SERIAL, config_dir, num_act);
+  spdlog::info("ALPAO DM {} (in {}) opened, {} actuators", serial, config_dir, num_act);
 #else
   num_act=97;
 #endif
 
-  if (num_act==0) {
-	spdlog::error("DM reports 0 actuators.");
-	return -1;
+  if (num_act<=0 || num_act>MAX_MIRROR_VOLTAGES) {
+	spdlog::error("DM reports {} actuators.", num_act);
+	num_act=0;
+	return false;
   }
 
   data = new acs::Scalar[num_act];
-
   for( int i=0; i<num_act; i++) {
 	  data[i] = (acs::Scalar)0;
   }
-
 #if REAL_AO
-	dm->Send(data);
+  dm->Send(data);
 #endif
 
-  spdlog::info("ALPAO DM ok: {}",num_act);
-
-	// Also clear out the values in shared memory structure
-  	for (auto i=0; i<num_act; i++) {
+  // Also clear out the values in shared memory structure
+  for (auto i=0; i<num_act; i++) {
 	  gpShmemBoxes->mirror_voltages[i]=0;
 	  gpShmemBoxes->mirror_voltages_offsets[i]=0;
 	  gpShmemBoxes->mirror_relax[i]=0;
-	}
+  }
+  dm_serial = serial;
+  return true;
+}
 
+// "M <serial>" from the UI (each time it loads an XML).
+static void handle_mirror_message(const char* msg)
+{
+  std::string serial(msg+1);
+  serial.erase(0, serial.find_first_not_of(" \t"));
+  serial.erase(serial.find_last_not_of(" \t\r\n")+1);
+  if (serial.empty()) {
+	spdlog::error("ALPAO: got an empty mirror serial from the UI (MirrorDriver in the XML?)");
+	return;
+  }
+  if (dm_serial.empty()) {
+	static std::string failed_serial;
+	if (serial == failed_serial) return; // Already reported
+	if (!open_dm(serial)) failed_serial = serial;
+  } else if (serial != dm_serial) {
+	spdlog::warn("ALPAO: the XML names mirror {}, but {} is open. Restart NextWave to switch mirrors.", serial, dm_serial);
+  }
+}
+
+//PLUGIN_API(alpao,init,char *params)
+DECL init(void)
+{
+  plugin_access_shmem();
+  dm = NULL;
+  num_act = 0;
+  spdlog::info("ALPAO: waiting for the mirror serial from the UI (MirrorDriver in the XML)");
   return 0;
 }
 
@@ -109,9 +141,11 @@ DECL process(char *commands)
 //PLUGIN_API(alpao,process,char *params)
 {
   char *msg=socket_check(ALPAO_SOCKET);
-  //if (msg!=NULL) {
-  //  spdlog::info("ALPAO: {}",msg);
-  //}
+  if (msg!=NULL && msg[0]=='M')
+	handle_mirror_message(msg);
+
+  if (num_act==0)
+	return 0; // Mirror not open yet (or failed to open): nothing to send
   //if (commands[0]=='I')
   if (commands[1]=='C')
 	  loop=1;
@@ -206,7 +240,7 @@ DECL plugin_close(char *params)
   //TODO: Zero mirror (?)
   delete [] data;
 #if REAL_AO
-  delete dm;
+  delete dm; // NULL if never opened
 #endif  
   return 0;
 };

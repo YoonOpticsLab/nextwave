@@ -778,6 +778,32 @@ class NextWaveMainWindow(QMainWindow):
      self.xml_param_tree.setParameters(self.xml_p, showTop=False)
 
      pupil_diam =self.get_param_xml("OPTICS_PupilDiameter")
+
+     self.send_mirror_serial() # A newly loaded XML may name a different mirror (plugin warns)
+
+ def mirror_serial_from_xml(self):
+     """The serial of the mirror in use: from MirrorDriver="ALPAODM_DLL.dll|BAX581" of the
+     <MIRROR> with MirrorProvided="True" (the first <MIRROR> if none says)."""
+     drivers = [k for k in self.xml_params if k.endswith("_MirrorDriver")]
+     for key in drivers:
+         group = key[:-len("_MirrorDriver")]
+         if str(self.xml_params.get(group+"_MirrorProvided","True")).lower()=="true":
+             return self.xml_params[key].split("|")[-1].strip()
+     if drivers:
+         return self.xml_params[drivers[0]].split("|")[-1].strip()
+     return None
+
+ def send_mirror_serial(self):
+     """Tell the Alpao plugin which mirror to open. It opens it on the first message."""
+     sockets = getattr(self, "sockets", None)
+     if sockets is None or not hasattr(sockets, "alpao"):
+         return # Not connected yet: main() sends it after sockets.init()
+     serial = self.mirror_serial_from_xml()
+     if not serial:
+         logging.getLogger("ui").error("No MirrorDriver in the XML: can't tell the plugin which mirror to open")
+         return
+     logging.getLogger("ui").info("Mirror from XML: %s", serial)
+     sockets.alpao.send(b"M" + serial.encode())
      #self.line_pupil_diam.setText(str(pupil_diam ) )
 
      #print (self.xml_params['OPTICS_PupilDiameter'])
@@ -1310,6 +1336,7 @@ def main():
 
   if not win.offline_only:
       win.sockets.init()
+      win.send_mirror_serial() # The Alpao plugin opens the mirror named in the XML
         
   # Set defaults: TODO: pull from XML
   win.slider_defocus.setValue(1000)

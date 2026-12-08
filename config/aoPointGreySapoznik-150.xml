@@ -59,7 +59,7 @@
 	<!--                           -->
 	<MIRROR
 		MirrorProvided="True" 
-		MirrorDriver="ALPAODM_DLL.dll|BAX491" 
+		MirrorDriver="ALPAODM_DLL.dll|BAX581" 
 		MirrorNumActuators="97" 
 		UseAllActuators="true"
 		FlatMirrorFile="..\MiniWaveConfiguration\FlatMirrorPresets_dm1.mir"
