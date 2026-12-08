@@ -1,0 +1,16 @@
+{
+    "plugin_flir":
+    {"mode": "inline"},
+
+    "plugin_centroiding":
+    {"method": "single_pass"},
+
+    "plugin_alpao": {},
+
+    "params":
+    {"cx": 500,
+     "cy": 500,
+     "pupil_diam": 6,
+     "offline_only": 0,
+     "xml_file": "your_system.xml"}
+}

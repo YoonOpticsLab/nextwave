@@ -1,0 +1,19 @@
+{
+    "plugin_flir":
+    {"mode": "inline",
+     "type": "generator",
+     "filename": "../shifted.bin"},
+
+    "plugin_centroiding":
+    {"method": "single_pass"},
+	
+	"plugin_alpao": {},
+	
+	"params":
+	{"cx":499,
+    	"cy":504,
+		"pupil_diam":6,
+		"offline_only":0,
+		"xml_file":"aoPointGreySapoznik-150.xml",
+		"influence_file":"InfluenceMatrix_ALPAO_7.5mm_new.txt"}
+}

@@ -1,6 +1,6 @@
 build/*
 include/*
-config.json
+# Remembered slider/checkbox values: per machine, change constantly
 ui_state.json
 ui_state.json.tmp
 build/
