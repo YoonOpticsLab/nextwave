@@ -52,22 +52,28 @@ DECL init(void)
   spdlog::info("ALPAO DM1 OK");
 
 #if REAL_AO  
-  // The SDK opens <path>.acfg and <path> (binary), so give it the full path in the config folder
-  // that the engine was started with (it sets NEXTWAVE_CONFIG_DIR_ENV).
+  // The SDK opens <serial>.acfg and <serial> (binary) from the CURRENT directory; it won't take a
+  // path. So switch to the config folder the engine was started with (NEXTWAVE_CONFIG_DIR_ENV)
+  // just while opening the mirror, then switch back.
   const char* DM_SERIAL = "BAX581"; // Other mirror: BAX492
   char config_dir[1024] = ".";
   GetEnvironmentVariableA(NEXTWAVE_CONFIG_DIR_ENV, config_dir, sizeof(config_dir));
-  std::string dm_path = std::string(config_dir) + "/" + DM_SERIAL;
-  const char* DM_CONFIG = dm_path.c_str();
-  dm = new acs::DM( DM_CONFIG );
+  char old_dir[1024] = "";
+  GetCurrentDirectoryA(sizeof(old_dir), old_dir);
+  if (!SetCurrentDirectoryA(config_dir))
+	spdlog::error("ALPAO: cannot change to config folder {}", config_dir);
+  dm = new acs::DM( DM_SERIAL );
+  bool dm_ok = (dm!=NULL && acs::DM::Check());
+  std::string dm_err = dm_ok ? "" : alpao_last_error();
+  SetCurrentDirectoryA(old_dir);
 
-  if (dm==NULL || !acs::DM::Check()) {
-	spdlog::error("ALPAO DM {} failed to open: {}", DM_CONFIG, alpao_last_error());
+  if (!dm_ok) {
+	spdlog::error("ALPAO DM {} (in {}) failed to open: {}", DM_SERIAL, config_dir, dm_err);
 	return -1;
 }
 
   num_act = (int)dm->Get( "NbOfActuator" );
-  spdlog::info("ALPAO DM {} opened, {} actuators", DM_CONFIG, num_act);
+  spdlog::info("ALPAO DM {} (in {}) opened, {} actuators", DM_SERIAL, config_dir, num_act);
 #else
   num_act=97;
 #endif
