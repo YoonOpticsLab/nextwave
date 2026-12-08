@@ -3,3 +3,13 @@ include/*
 config.json
 ui_state.json
 ui_state.json.tmp
+build/
+vcpkg_installed/
+.venv/
+logs/
+__pycache__/
+# Written by the UI at run time
+*.npy
+zs_delta_x.txt
+zs_delta_y.txt
+index.html

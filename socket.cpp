@@ -9,7 +9,7 @@
 using boost::asio::ip::tcp;
 
 class Connection {
-  boost::asio::io_service ioService;
+  boost::asio::io_context ioService; // io_service was removed in Boost 1.87
   std::shared_ptr<boost::asio::ip::tcp::socket> currentSocket;
   bool isConnected;
   char buffer[SOCKET_BUFFER_SIZE];

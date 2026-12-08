@@ -13,7 +13,6 @@ include_directories(${SPINNAKER_DIR}/include)
 
 include_directories(..)
 include_directories(../../nextwave_include)
-include_directories(../../nextwave_include/boost)
 
 # include_directories(${XIMEA_DIR}/_libs/xiAPI)
 include(add_spinnaker.cmake)
@@ -21,4 +20,4 @@ include(add_spinnaker.cmake)
 
 add_library(plugin_flir SHARED Acquisition.cpp)
 
-set_target_properties(plugin_flir PROPERTIES RUNTIME_OUTPUT_DIRECTORY ".."  )
+# Output folder is set once in the top-level CMakeLists.txt.

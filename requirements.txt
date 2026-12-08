@@ -1,4 +1,5 @@
 pyqtgraph
+pyqtkeybind
 beautifulsoup4
 lxml
 rpyc
@@ -7,6 +8,6 @@ numpy
 scipy
 matplotlib
 Pillow
-ffmpeg
 ffmpeg-python
 ffmpegcv
+python-rtmidi

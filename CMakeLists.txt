@@ -16,6 +16,34 @@ project(
   VERSION 1.0
   LANGUAGES CXX)
 
+# Put engine.exe and every plugin DLL in one folder, so LoadLibrary("plugin_x.dll") finds the
+# plugins next to the exe. Visual Studio adds the configuration: build/Debug or build/Release.
+# Single-config generators (Ninja, Makefiles on Linux) use build/ itself.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
+# Third-party libraries come from vcpkg (manifest mode, see vcpkg.json and CMakePresets.json).
+find_package(boost_asio CONFIG REQUIRED)
+find_package(boost_interprocess CONFIG REQUIRED)
+find_package(boost_chrono CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
+find_package(spdlog CONFIG REQUIRED)
+
+# Sources use #include <json.hpp> (the single-header layout), so also expose vcpkg's nlohmann/ folder.
+get_target_property(NEXTWAVE_JSON_INCLUDES nlohmann_json::nlohmann_json INTERFACE_INCLUDE_DIRECTORIES)
+list(TRANSFORM NEXTWAVE_JSON_INCLUDES APPEND "/nlohmann")
+
+# Link a target against the third-party libraries used by nextwave.
+function(nextwave_use_deps target)
+  # Plain signature (no PRIVATE): the existing target_link_libraries calls use it, and CMake forbids mixing.
+  target_link_libraries(${target} Boost::asio Boost::interprocess Boost::chrono
+                        nlohmann_json::nlohmann_json spdlog::spdlog_header_only)
+  target_include_directories(${target} PRIVATE ${NEXTWAVE_JSON_INCLUDES})
+  if(WIN32)
+    target_compile_definitions(${target} PRIVATE _WIN32_WINNT=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
+  endif()
+endfunction()
+
 # https://stackoverflow.com/questions/29657195/how-to-test-if-cmake-found-a-library-with-find-library
 if (UNIX) # For Dan
   SET(GCC_OPT "")
@@ -42,7 +70,6 @@ endif()
 # Download this to include directory:
 # https://github.com/nlohmann/json/blob/develop/single_include/nlohmann/json.hpp
 
-# include_directories(include/boost_1_83_0)
 include_directories(include)
 
 add_library(plugin_test1 SHARED plugin_test1.cpp nextwave_plugin.hpp)
@@ -72,3 +99,10 @@ else()
 	target_link_libraries(engine plugin_rawplayer)
 	target_link_libraries(engine plugin_centroiding)
 endif()
+
+# Every target that pulls in nextwave_plugin.cpp / socket.cpp / engine.cpp uses these libraries.
+foreach(boost_target engine plugin_alpao plugin_flir plugin_rawplayer plugin_ximea plugin_fileplayer plugin_centroiding)
+  if(TARGET ${boost_target})
+    nextwave_use_deps(${boost_target})
+  endif()
+endforeach()

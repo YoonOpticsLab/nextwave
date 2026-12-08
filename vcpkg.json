@@ -1,0 +1,9 @@
+{
+  "dependencies": [
+    "boost-interprocess",
+    "boost-asio",
+    "boost-chrono",
+    "nlohmann-json",
+    "spdlog"
+  ]
+}

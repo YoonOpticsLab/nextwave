@@ -14,7 +14,6 @@ list(APPEND SOURCES
 
 include_directories(..)
 include_directories(../../nextwave_include)
-include_directories(../../nextwave_include/boost_1_83_0)
 include_directories(${ArrayFire_INCLUDE_DIRS})
 
 if(WIN32)
@@ -29,13 +28,7 @@ endif()
 #https://discourse.cmake.org/t/windows-libraries-find-modules-and-target-runtime-dlls-re-re-revisited/4286
 add_library(plugin_centroiding SHARED plugin_centroiding.cpp ../nextwave_plugin.hpp)
 target_link_libraries(plugin_centroiding ${ArrayFire_Unified_LIBRARIES} )
-if (WIN32)
-  set_target_properties(plugin_centroiding PROPERTIES RUNTIME_OUTPUT_DIRECTORY ".."  )
-else()
-  set_target_properties(plugin_centroiding PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "../../build"
-    RUNTIME_OUTPUT_DIRECTORY "../../build"  )
-endif()
+# Output folder is set once in the top-level CMakeLists.txt.
 #target_link_libraries(vectorize_cuda ArrayFire::afcuda)
 
 

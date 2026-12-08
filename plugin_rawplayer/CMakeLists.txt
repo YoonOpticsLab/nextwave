@@ -9,13 +9,6 @@ list(APPEND SOURCES
 
 include_directories(..)
 include_directories(../../nextwave_include)
-include_directories(../../nextwave_include/boost)
 
 add_library(plugin_rawplayer SHARED plugin_rawplayer.cpp ../nextwave_plugin.hpp)
-if (WIN32)
-  set_target_properties(plugin_rawplayer PROPERTIES RUNTIME_OUTPUT_DIRECTORY ".."  )
-else()
-  set_target_properties(plugin_rawplayer PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "../../build"
-    RUNTIME_OUTPUT_DIRECTORY "../../build"  )
-endif()
+# Output folder is set once in the top-level CMakeLists.txt.

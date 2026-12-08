@@ -15,4 +15,4 @@ include_directories(../include)
 
 add_library(plugin_fileplayer SHARED plugin_fileplayer.cpp ../nextwave_plugin.hpp)
 target_link_libraries( plugin_fileplayer ${OpenCV_LIBS} )
-set_target_properties(plugin_fileplayer PROPERTIES LIBRARY_OUTPUT_DIRECTORY ".."  )
+# Output folder is set once in the top-level CMakeLists.txt.
