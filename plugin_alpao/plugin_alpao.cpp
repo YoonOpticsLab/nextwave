@@ -52,15 +52,22 @@ DECL init(void)
   spdlog::info("ALPAO DM1 OK");
 
 #if REAL_AO  
-  dm = new acs::DM( "BAX581" );
-  
+  // The SDK opens <path>.acfg and <path> (binary), so give it the full path in the config folder
+  // that the engine was started with (it sets NEXTWAVE_CONFIG_DIR_ENV).
+  const char* DM_SERIAL = "BAX581"; // Other mirror: BAX492
+  char config_dir[1024] = ".";
+  GetEnvironmentVariableA(NEXTWAVE_CONFIG_DIR_ENV, config_dir, sizeof(config_dir));
+  std::string dm_path = std::string(config_dir) + "/" + DM_SERIAL;
+  const char* DM_CONFIG = dm_path.c_str();
+  dm = new acs::DM( DM_CONFIG );
+
   if (dm==NULL || !acs::DM::Check()) {
-	spdlog::error("ALPAO DM BAX581 failed to open: {}", alpao_last_error());
+	spdlog::error("ALPAO DM {} failed to open: {}", DM_CONFIG, alpao_last_error());
 	return -1;
 }
 
   num_act = (int)dm->Get( "NbOfActuator" );
-  spdlog::info("ALPAO DM BAX581 opened, {} actuators", num_act);
+  spdlog::info("ALPAO DM {} opened, {} actuators", DM_CONFIG, num_act);
 #else
   num_act=97;
 #endif

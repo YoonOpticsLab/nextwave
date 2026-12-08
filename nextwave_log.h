@@ -14,3 +14,7 @@ typedef void (*nw_log_fn)(int level, const char* name, const char* msg);
 
 #define NW_SET_LOG_CALLBACK "set_log_callback"
 typedef void (*nw_set_log_callback_fn)(nw_log_fn fn, const char* name);
+
+// Not logging, but also shared by the engine and plugins: the engine puts the config folder
+// (its command-line argument) in this environment variable before loading the plugins.
+#define NEXTWAVE_CONFIG_DIR_ENV "NEXTWAVE_CONFIG_DIR"

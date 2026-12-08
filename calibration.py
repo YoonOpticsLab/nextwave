@@ -158,7 +158,8 @@ def do_validate():
         print( "SVD failed" )
         
     timestr = time.strftime("%Y%m%d-%H%M%S")        
-    np.savetxt( f"influence-{timestr}.txt", infl_mat )
+    os.makedirs("output", exist_ok=True)
+    np.savetxt( os.path.join("output", f"influence-{timestr}.txt"), infl_mat )
     
     return infl_mat
     

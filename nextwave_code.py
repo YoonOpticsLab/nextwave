@@ -18,6 +18,7 @@ import logging
 import extract_memory
 
 log = logging.getLogger("ui")
+from nwpaths import config_path, output_path # Relative file names in the XML are in the config folder
 
 import zernike_functions
 import iterative
@@ -260,7 +261,7 @@ class NextwaveEngine():
         try:
             #fil=open("omits.txt","rt")
             #lins=fil.readlines();
-            omits = np.loadtxt("omits.txt", dtype='int')
+            omits = np.loadtxt(config_path("omits.txt"), dtype='int') # Optional: boxes to leave out
             print( "OMITS!", end=' ' )
             for omit1 in omits:
                 self.omits[omit1]=1
@@ -296,7 +297,7 @@ class NextwaveEngine():
         
 
     def dump_vars(self):
-        fil=open("dump_vars.py","wt")
+        fil=open(output_path("dump_vars.py"),"wt")
         fil.writelines("from numpy import array\n")
         fil.writelines("from numpy import uint8,int32,nan\n")
         for var1 in dir(self):
@@ -382,12 +383,12 @@ class NextwaveEngine():
         self.lenslet_dx=lenslet_dx # Debugging
         self.lenslet_dy=lenslet_dy
         print(f"Resave zterms. shape={self.zterms_full.shape}")
-        np.save('zterms_full.npy',self.zterms_full)
-        np.save('zterms_full_inv.npy',self.zterms_full_inv)
-        np.save('zterms_20.npy',self.zterms_20)
-        np.save('zterms_20_inv.npy',self.zterms_20_inv)
-        np.save('zpoly_20.npy',zpoly_20)
-        np.save('zpoly_full.npy',zpoly_full)
+        np.save(output_path('zterms_full.npy'),self.zterms_full)
+        np.save(output_path('zterms_full_inv.npy'),self.zterms_full_inv)
+        np.save(output_path('zterms_20.npy'),self.zterms_20)
+        np.save(output_path('zterms_20_inv.npy'),self.zterms_20_inv)
+        np.save(output_path('zpoly_20.npy'),zpoly_20)
+        np.save(output_path('zpoly_full.npy'),zpoly_full)
 
     def apply_zernikes(self,zs,from_dialog=True):
         #print( zs )
@@ -420,7 +421,7 @@ class NextwaveEngine():
         return
         
     def update_influence(self):
-        filename_influence =self.ui.get_param_xml("MIRROR1_MirrorInfluenceMatrix") # TODO: Don't reload every time
+        filename_influence =config_path(self.ui.get_param_xml("MIRROR1_MirrorInfluenceMatrix")) # TODO: Don't reload every time
         skips = 1 if '.dat' in filename_influence else 0
         
         self.influence_full = np.loadtxt(filename_influence, skiprows=skips)
@@ -443,7 +444,7 @@ class NextwaveEngine():
         self.influence = self.influence_full[:,valid_indices]
 
         self.check_influence_matches_boxes(filename_influence, max_boxes, XX.flatten()[valid_boxes], YY.flatten()[valid_boxes])
-        np.save('infl', self.influence )
+        np.save(output_path('infl.npy'), self.influence )
 
         if True: # This is all for zonal, which we may not use
             zonal_modes = 85
@@ -456,7 +457,7 @@ class NextwaveEngine():
                 
             self.zonal_condition = s[0]/s[zonal_modes-1]
             self.zonal_influence_inv = ( (U * s_recip) @ V[0:97,:] ).T
-            np.save('zonal_infl_inv', self.zonal_influence_inv )
+            np.save(output_path('zonal_infl_inv.npy'), self.zonal_influence_inv )
         
         if len(self.acts_outside)>0:
             self.influence[self.acts_outside,:] = 0 # Zero them out, if any
@@ -499,13 +500,13 @@ class NextwaveEngine():
             self.influence_inv = ( (U * s_recip) @ V[0:97,:] ).T
             
         #self.influence_inv = self.influence_inv.T
-        np.save('command', self.influence_inv )
+        np.save(output_path('command.npy'), self.influence_inv )
         
         self.influence_inv[:,self.acts_outside] = 0
 
         self.nActuators=self.influence.shape[0]
         self.nTerms=self.influence.shape[1]
-        np.save('infl_reduced', self.influence )
+        np.save(output_path('infl_reduced.npy'), self.influence )
        
         self.ui.offline_dialog.sc.axes.clear();
         self.ui.offline_dialog.sc.axes.plot(np.arange(len(s))+1, s[0]/s, 'o-')
@@ -652,8 +653,8 @@ class NextwaveEngine():
         self.zern_new = zern_new
         self.zs = zs
 
-        np.savetxt('zs_delta_x.txt',delta_x );
-        np.savetxt('zs_delta_y.txt',delta_y );
+        np.savetxt(output_path('zs_delta_x.txt'),delta_x );
+        np.savetxt(output_path('zs_delta_y.txt'),delta_y );
         
         return delta_x,delta_y
 
@@ -744,7 +745,7 @@ class NextwaveEngine():
 
     def dmfill_set(self,val):
         self.dmfill = val
-        filename_pattern =self.ui.get_param_xml("MIRROR1_MirrorPatternArrayFile") # TODO: Don't reload every time
+        filename_pattern =config_path(self.ui.get_param_xml("MIRROR1_MirrorPatternArrayFile")) # TODO: Don't reload every time
         self.act_positions = np.loadtxt(filename_pattern) 
         
         act_norm_x = (self.act_positions[:,1]-0.5)*2
@@ -866,16 +867,16 @@ class NextwaveEngine():
             fil.writelines('%f\n'%val)
         fil.close()
 
-        np.savetxt('dx',self.spot_displace_x)
-        np.savetxt('dy',self.spot_displace_y)
-        np.save('slope',self.slope)
-        np.savetxt('image',self.image_bytes,fmt='%d')
-        #np.save('zterms_full',self.zterms_full)
-        #np.save('zterms_inv',self.zterms_inv)
+        np.savetxt(output_path('dx'),self.spot_displace_x)
+        np.savetxt(output_path('dy'),self.spot_displace_y)
+        np.save(output_path('slope.npy'),self.slope)
+        np.savetxt(output_path('image'),self.image_bytes,fmt='%d')
+        #np.save(output_path('zterms_full.npy'),self.zterms_full)
+        #np.save(output_path('zterms_inv.npy'),self.zterms_inv)
 
         try:
-            np.savetxt('mirror_voltages.txt',self.comm.mirror_voltages)
-            np.savetxt('slopes_debug.txt',self.comm.slopes_debug)
+            np.savetxt(output_path('mirror_voltages.txt'),self.comm.mirror_voltages)
+            np.savetxt(output_path('slopes_debug.txt'),self.comm.slopes_debug)
         except:
             pass
 

@@ -60,9 +60,10 @@ using namespace std::chrono;
 #include <ctime>
 #include <mutex>
 #include "nextwave_log.h"
+#include <sys/stat.h>
 
 // ---- Logging ----
-// Console + logs/engine_<date>_<time>.log. Plugins log through this too (see nextwave_log.h),
+// Console + output/logs/engine_<date>_<time>.log. Plugins log through this too (see nextwave_log.h),
 // each under its own name, e.g. [flir], [alpao].
 #define NW_LOG_PATTERN "[%Y-%m-%d %H:%M:%S.%e] [%-11n] [%^%l%$] %v"
 
@@ -71,12 +72,12 @@ static void setup_logging(void)
   char stamp[32];
   std::time_t now = std::time(nullptr);
   std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", std::localtime(&now));
-  std::string filename = std::string("logs/engine_") + stamp + ".log";
+  std::string filename = std::string("output/logs/engine_") + stamp + ".log";
 
   auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
   std::vector<spdlog::sink_ptr> sinks{ console_sink };
   try {
-    sinks.push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(filename)); // Creates logs/ if needed
+    sinks.push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(filename)); // Creates output/logs/ if needed
   } catch (const spdlog::spdlog_ex& e) {
     std::cerr << "Can't open log file " << filename << ": " << e.what() << "\n"; // Console logging still works
   }
@@ -297,12 +298,37 @@ int main(int argc, char** argv)
   setup_logging();
 
   if (argc<2) {
-    spdlog::error("Please specify a config file.");
+    spdlog::error("Usage: engine <config folder>   (the folder holding config.json, DM files, etc.)");
     exit(-1);
   };
-  std::string filename_config = argv[1];
 
-  spdlog::info("Main, config {}", filename_config);
+  // The argument is the config folder (holding config.json, the DM files, ...).
+  // A path to a .json file still works: its folder is then the config folder.
+  std::string config_dir = argv[1];
+  std::string filename_config;
+  struct stat st;
+  if (stat(config_dir.c_str(), &st)==0 && (st.st_mode & S_IFDIR)) {
+    filename_config = config_dir + "/config.json";
+  } else {
+    filename_config = config_dir;
+    size_t slash = config_dir.find_last_of("/\\");
+    config_dir = (slash==std::string::npos) ? "." : config_dir.substr(0, slash);
+  }
+  // Plugins (e.g. the Alpao DM files) find the config folder through this variable.
+#if _WIN32
+  _putenv_s(NEXTWAVE_CONFIG_DIR_ENV, config_dir.c_str());
+#else
+  setenv(NEXTWAVE_CONFIG_DIR_ENV, config_dir.c_str(), 1);
+#endif
+
+  spdlog::info("Config folder {}, config file {}", config_dir, filename_config);
+  {
+    std::ifstream test(filename_config);
+    if (!test.good()) {
+      spdlog::error("Cannot open config file {}", filename_config);
+      exit(-1);
+    }
+  }
 
   using namespace boost::interprocess;
 #if _WIN64

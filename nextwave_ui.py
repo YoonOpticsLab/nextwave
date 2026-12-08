@@ -53,7 +53,10 @@ if USE_JOYSTICK:
 
 WINDOWS=(os.name == 'nt')
 
-UI_STATE_FILE="./ui_state.json" # Remembered UI values (exposure, etc.)
+from nwpaths import config_path, output_path # Config folder (command line) and output folder
+
+def ui_state_file():
+    return config_path("ui_state.json") # Remembered UI values (exposure, etc.)
 
 # TODO: Configurable?
 # These not used anymore:
@@ -141,7 +144,7 @@ class NextWaveMainWindow(QMainWindow):
  def load_ui_state(self):
     # Runtime values remembered between sessions (separate from hand-edited config.json)
     try:
-        with open(UI_STATE_FILE) as f:
+        with open(ui_state_file()) as f:
             self.ui_state = json.load(f)
     except (OSError, ValueError):
         self.ui_state = {}
@@ -149,9 +152,9 @@ class NextWaveMainWindow(QMainWindow):
  def save_ui_state(self, key, val):
     self.ui_state[key] = val
     try:
-        with open(UI_STATE_FILE + ".tmp", "w") as f:
+        with open(ui_state_file() + ".tmp", "w") as f:
             json.dump(self.ui_state, f, indent=4)
-        os.replace(UI_STATE_FILE + ".tmp", UI_STATE_FILE)
+        os.replace(ui_state_file() + ".tmp", ui_state_file())
     except OSError as e:
         logging.getLogger("ui").warning("Couldn't save UI state: %s", e)
 
@@ -173,7 +176,7 @@ class NextWaveMainWindow(QMainWindow):
         widget.valueChanged.connect(lambda v: self.save_ui_state(key, v))
 
  def params_json(self):
-    f=open("./config.json")
+    f=open(config_path("config.json"))
     self.json_data = json.load(f)
     f.close()
 
@@ -474,7 +477,7 @@ class NextWaveMainWindow(QMainWindow):
     t += f"RMS:{np.nanmean(vectors)}\n"
     t += f"do_record:{int(self.command_record)}\n"
     t += "</body></html>"
-    fil=open("index.html","wt")
+    fil=open(output_path("index.html"),"wt")
     fil.writelines(t)
     fil.close()
 
@@ -743,7 +746,8 @@ class NextWaveMainWindow(QMainWindow):
 
  def reload_config(self,filename=None):
      if filename is None:
-         filename = self.json_data["params"]["xml_file"]
+         filename = config_path(self.json_data["params"]["xml_file"])
+     logging.getLogger("ui").info("XML config: %s", filename)
      tree = ET.parse(filename)
      root = tree.getroot()
      all_params={}
@@ -1334,6 +1338,9 @@ def main():
 
 
 if __name__=="__main__":
+  import nwpaths
+  if len(sys.argv)>1:
+      nwpaths.set_config_dir(sys.argv[1])
   import nwlog
-  nwlog.setup("ui") # Console + logs/ui_<date>_<time>.log, see nwlog.py
+  nwlog.setup("ui") # Console + output/logs/ui_<date>_<time>.log, see nwlog.py
   main()

@@ -1,8 +1,8 @@
 """Logging for the NextWave Python programs (UI, calibration).
 
 Call nwlog.setup("ui") once at startup. After that:
-  - Messages go to the console and to logs/<name>_<date>_<time>.log, in the same format as the
-    engine's log (logs/engine_...), so the two files line up by timestamp.
+  - Messages go to the console and to output/logs/<name>_<date>_<time>.log, in the same format as the
+    engine's log (output/logs/engine_...), so the two files line up by timestamp.
   - Plain print() output is logged too (info level), and anything written to stderr is logged
     at error level, so old print() calls and warnings from libraries still end up in the file.
   - Uncaught exceptions (with traceback) are logged before the program exits.
@@ -14,6 +14,8 @@ In modules, prefer a named logger:
 import faulthandler
 import logging
 import os
+
+LOG_DIR = os.path.join("output", "logs")
 import sys
 import time
 
@@ -68,8 +70,8 @@ class _StreamToLog:
 
 def setup(name, level=logging.INFO):
     """Set up console + file logging for this program. Returns the log file path."""
-    os.makedirs("logs", exist_ok=True)
-    filename = os.path.join("logs", time.strftime(name + "_%Y-%m-%d_%H-%M-%S.log"))
+    os.makedirs(LOG_DIR, exist_ok=True)
+    filename = os.path.join(LOG_DIR, time.strftime(name + "_%Y-%m-%d_%H-%M-%S.log"))
     formatter = logging.Formatter(FORMAT, DATEFMT)
 
     root = logging.getLogger()
