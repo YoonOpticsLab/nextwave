@@ -125,14 +125,14 @@ int ConfigureTrigger(INodeMap& nodeMap)
         CEnumerationPtr ptrTriggerMode = nodeMap.GetNode("TriggerMode");
         if (!IsReadable(ptrTriggerMode))
         {
-            cout << "Unable to disable trigger mode (node retrieval). Aborting..." << endl;
+            spdlog::error("Unable to disable trigger mode (node retrieval). Aborting...");
             return -1;
         }
 
         CEnumEntryPtr ptrTriggerModeOff = ptrTriggerMode->GetEntryByName("Off");
         if (!IsReadable(ptrTriggerModeOff))
         {
-            cout << "Unable to disable trigger mode (enum entry retrieval). Aborting..." << endl;
+            spdlog::error("Unable to disable trigger mode (enum entry retrieval). Aborting...");
             return -1;
         }
 
@@ -151,14 +151,14 @@ int ConfigureTrigger(INodeMap& nodeMap)
         if (!IsReadable(ptrTriggerSelector) ||
             !IsWritable(ptrTriggerSelector))
         {
-            cout << "Unable to get or set trigger selector (node retrieval). Aborting..." << endl;
+            spdlog::error("Unable to get or set trigger selector (node retrieval). Aborting...");
             return -1;
         }
 
         CEnumEntryPtr ptrTriggerSelectorFrameStart = ptrTriggerSelector->GetEntryByName("FrameStart");
         if (!IsReadable(ptrTriggerSelectorFrameStart))
         {
-            cout << "Unable to get trigger selector (enum entry retrieval). Aborting..." << endl;
+            spdlog::error("Unable to get trigger selector (enum entry retrieval). Aborting...");
             return -1;
         }
 
@@ -177,7 +177,7 @@ int ConfigureTrigger(INodeMap& nodeMap)
         if (!IsReadable(ptrTriggerSource) ||
             !IsWritable(ptrTriggerSource))
         {
-            cout << "Unable to get or set trigger mode (node retrieval). Aborting..." << endl;
+            spdlog::error("Unable to get or set trigger mode (node retrieval). Aborting...");
             return -1;
         }
 
@@ -187,7 +187,7 @@ int ConfigureTrigger(INodeMap& nodeMap)
             CEnumEntryPtr ptrTriggerSourceSoftware = ptrTriggerSource->GetEntryByName("Software");
             if (!IsReadable(ptrTriggerSourceSoftware))
             {
-                cout << "Unable to set trigger mode (enum entry retrieval). Aborting..." << endl;
+                spdlog::error("Unable to set trigger mode (enum entry retrieval). Aborting...");
                 return -1;
             }
 
@@ -201,7 +201,7 @@ int ConfigureTrigger(INodeMap& nodeMap)
             CEnumEntryPtr ptrTriggerSourceHardware = ptrTriggerSource->GetEntryByName("Line0");
             if (!IsReadable(ptrTriggerSourceHardware))
             {
-                cout << "Unable to set trigger mode (enum entry retrieval). Aborting..." << endl;
+                spdlog::error("Unable to set trigger mode (enum entry retrieval). Aborting...");
                 return -1;
             }
 
@@ -221,7 +221,7 @@ int ConfigureTrigger(INodeMap& nodeMap)
         CEnumEntryPtr ptrTriggerModeOn = ptrTriggerMode->GetEntryByName("On");
         if (!IsReadable(ptrTriggerModeOn))
         {
-            cout << "Unable to enable trigger mode (enum entry retrieval). Aborting..." << endl;
+            spdlog::error("Unable to enable trigger mode (enum entry retrieval). Aborting...");
             return -1;
         }
 
@@ -233,7 +233,7 @@ int ConfigureTrigger(INodeMap& nodeMap)
     }
     catch (Spinnaker::Exception& e)
     {
-        cout << "Error: " << e.what() << endl;
+        spdlog::error("Spinnaker error: {}", e.what());
         result = -1;
     }
 
@@ -258,14 +258,14 @@ int ResetTrigger(INodeMap& nodeMap)
         CEnumerationPtr ptrTriggerMode = nodeMap.GetNode("TriggerMode");
         if (!IsReadable(ptrTriggerMode))
         {
-            cout << "Unable to disable trigger mode (node retrieval). Non-fatal error..." << endl;
+            spdlog::warn("Unable to disable trigger mode (node retrieval). Non-fatal error...");
             return -1;
         }
 
         CEnumEntryPtr ptrTriggerModeOff = ptrTriggerMode->GetEntryByName("Off");
         if (!IsReadable(ptrTriggerModeOff))
         {
-            cout << "Unable to disable trigger mode (enum entry retrieval). Non-fatal error..." << endl;
+            spdlog::warn("Unable to disable trigger mode (enum entry retrieval). Non-fatal error...");
             return -1;
         }
 
@@ -275,7 +275,7 @@ int ResetTrigger(INodeMap& nodeMap)
     }
     catch (Spinnaker::Exception& e)
     {
-        cout << "Error: " << e.what() << endl;
+        spdlog::error("Spinnaker error: {}", e.what());
         result = -1;
     }
 
@@ -332,9 +332,7 @@ int ConfigureGVCPHeartbeat(CameraPtr pCam, bool enable)
     CBooleanPtr ptrDeviceHeartbeat = nodeMap.GetNode("GevGVCPHeartbeatDisable");
     if (!IsWritable(ptrDeviceHeartbeat))
     {
-        cout << "Unable to configure heartbeat. Continuing with execution as this may be non-fatal..."
-            << endl
-            << endl;
+        spdlog::warn("Unable to configure heartbeat. Continuing with execution as this may be non-fatal...");
     }
     else
     {
@@ -342,10 +340,8 @@ int ConfigureGVCPHeartbeat(CameraPtr pCam, bool enable)
 
         if (!enable)
         {
-            cout << "WARNING: Heartbeat has been disabled for the rest of this example run." << endl;
-            cout << "         Heartbeat will be reset upon the completion of this run.  If the " << endl;
-            cout << "         example is aborted unexpectedly before the heartbeat is reset, the" << endl;
-            cout << "         camera may need to be power cycled to reset the heartbeat." << endl << endl;
+            spdlog::warn("Camera heartbeat disabled (Debug build). If the engine is killed before it "
+                         "closes the camera, the camera may stay locked until it is power cycled.");
         }
         else
         {
@@ -384,7 +380,7 @@ int Acquire1Image(void)
       pResultImage = pCam->GetNextImage(ACQUIRE_TIMEOUT_MS);
     } catch (Spinnaker::Exception& e)
     {
-      cout << "Acq1 Error: " << e.what() << endl;
+      spdlog::error("Acquire image failed: {}", e.what());
       return -1;
     };
 
@@ -392,9 +388,7 @@ int Acquire1Image(void)
     if (pResultImage->IsIncomplete())
     {
         // Retrieve and print the image status description
-        cout << "Image incomplete: " << Image::GetImageStatusDescription(pResultImage->GetImageStatus())
-            << "..." << endl
-            << endl;
+        spdlog::warn("Image incomplete: {}", Image::GetImageStatusDescription(pResultImage->GetImageStatus()));
         return -2;
     }
     else
@@ -447,7 +441,7 @@ int AcquireImage(CameraPtr pCam) //, INodeMap& nodeMap, INodeMap& nodeMapTLDevic
     CCommandPtr ptrSoftwareTriggerCommand = nodeMap.GetNode("TriggerSoftware");
     if (!IsWritable(ptrSoftwareTriggerCommand))
       {
-        cout << "Unable to execute trigger. Aborting..." << endl;
+        spdlog::error("Unable to execute trigger. Aborting...");
         return -1;
       }
 
@@ -499,7 +493,7 @@ int PrintDeviceInfo(INodeMap& nodeMap)
     }
     catch (Spinnaker::Exception& e)
     {
-        cout << "Error: " << e.what() << endl;
+        spdlog::error("Spinnaker error: {}", e.what());
         result = -1;
     }
 
@@ -534,7 +528,7 @@ int RunSingleCamera(CameraPtr pCam)
 	}
 	catch (Spinnaker::Exception& e)
     {
-        cout << "Error: " << e.what() << endl;
+        spdlog::error("Spinnaker error: {}", e.what());
         result = -1;
 	}
 	return result;
@@ -578,10 +572,10 @@ int ConfigureExposure(INodeMap& nodeMap, double exposureTimeToSet)
             if (!IsReadable(ptrAutoBright) ||
                 !IsWritable(ptrAutoBright))
             {
-                cout << "Unable to get or set exposure time. Aborting..." << endl << endl;
+                spdlog::error("Unable to get or set exposure time. Aborting...");
                 return -1;
             }
-            cout << "Unable to disable automatic exposure. Expected for some models... " << endl;
+            spdlog::warn("Unable to disable automatic exposure. Expected for some models... ");
             cout << "Proceeding..." << endl;
             result = 1;
         }
@@ -599,7 +593,7 @@ int ConfigureExposure(INodeMap& nodeMap, double exposureTimeToSet)
         }
         else
         {
-            cout << "Unable to disable automatic gain. Proceeding..." << endl;
+            spdlog::warn("Unable to disable automatic gain. Proceeding...");
         }
 
         //
@@ -616,7 +610,7 @@ int ConfigureExposure(INodeMap& nodeMap, double exposureTimeToSet)
         if (!IsReadable(ptrExposureTime) ||
             !IsWritable(ptrExposureTime))
         {
-            cout << "Unable to get or set exposure time. Aborting..." << endl << endl;
+            spdlog::error("Unable to get or set exposure time. Aborting...");
             return -1;
         }
         // Ensure desired exposure time does not exceed the maximum
@@ -632,7 +626,7 @@ int ConfigureExposure(INodeMap& nodeMap, double exposureTimeToSet)
     }
     catch (Spinnaker::Exception& e)
     {
-        cout << "Error: " << e.what() << endl;
+        spdlog::error("Spinnaker error: {}", e.what());
         result = -1;
     }
     return result;
@@ -673,7 +667,7 @@ DECL init(void)
         // Release system
         mySystem->ReleaseInstance();
 
-        cout << "Not enough cameras!" << endl;
+        spdlog::error("Not enough cameras!");
         //cout << "Done! Press Enter to exit..." << endl;
         //getchar();
 
@@ -732,7 +726,7 @@ DECL init(void)
         if (!IsReadable(ptrAcquisitionMode) ||
             !IsWritable(ptrAcquisitionMode))
         {
-            cout << "Unable to set acquisition mode to continuous (enum retrieval). Aborting..." << endl << endl;
+            spdlog::error("Unable to set acquisition mode to continuous (enum retrieval). Aborting...");
             return -1;
         }
 
@@ -740,7 +734,7 @@ DECL init(void)
         CEnumEntryPtr ptrAcquisitionModeContinuous = ptrAcquisitionMode->GetEntryByName("Continuous");
         if (!IsReadable(ptrAcquisitionModeContinuous))
         {
-            cout << "Unable to get or set acquisition mode to continuous (entry retrieval). Aborting..." << endl << endl;
+            spdlog::error("Unable to get or set acquisition mode to continuous (entry retrieval). Aborting...");
             return -1;
         }
 
@@ -809,11 +803,11 @@ DECL init(void)
 	}
     catch (Spinnaker::Exception& e)
     {
-        cout << "Error: " << e.what() << endl;
+        spdlog::error("Spinnaker error: {}", e.what());
         result = -1;
     }
 	
-	return 0;
+	return result; // Lets the engine log a failed camera init
 }
 
 //PLUGIN_API(flir,process,char *params)
@@ -832,7 +826,7 @@ DECL process(char *params) {
 			result = result | AcquireImage(pCam);
 		} catch (Spinnaker::Exception& e)
             {
-                cout << "Error: " << e.what() << endl;
+                spdlog::error("Spinnaker error: {}", e.what());
                 result = -1;
             } 
     }
@@ -894,7 +888,7 @@ DECL plugin_close(void)
     }
     catch (Spinnaker::Exception& e)
     {
-        cout << "Error: " << e.what() << endl;
+        spdlog::error("Spinnaker error: {}", e.what());
         result = -1;
     }
 	

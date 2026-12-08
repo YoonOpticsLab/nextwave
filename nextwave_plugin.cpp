@@ -1,6 +1,74 @@
 #include <json.hpp>
 using json=nlohmann::json;
 #include "spdlog/spdlog.h"
+#include "spdlog/sinks/base_sink.h"
+#include <iostream>
+#include <mutex>
+#include <streambuf>
+#include <string>
+#include "nextwave_log.h"
+
+// ---- Logging: forward this plugin's spdlog output (and std::cout) to the engine's logger ----
+
+// spdlog sink that hands each formatted message to the engine's callback.
+class nw_forward_sink : public spdlog::sinks::base_sink<std::mutex> {
+public:
+  nw_forward_sink(nw_log_fn fn, const char* name) : fn_(fn), name_(name) {}
+protected:
+  void sink_it_(const spdlog::details::log_msg& msg) override {
+    std::string text(msg.payload.data(), msg.payload.size());
+    fn_((int)msg.level, name_.c_str(), text.c_str());
+  }
+  void flush_() override {}
+private:
+  nw_log_fn fn_;
+  std::string name_;
+};
+
+// Turns std::cout output into one log line per line (info level), so leftover cout calls
+// (e.g. from vendor sample code) still land in the log with a timestamp.
+class nw_cout_to_log : public std::streambuf {
+protected:
+  int overflow(int c) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (c == '\n' || c == EOF) {
+      emit();
+    } else {
+      line_ += (char)c;
+    }
+    return c == EOF ? 0 : c;
+  }
+  int sync() override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    emit();
+    return 0;
+  }
+private:
+  void emit() {
+    // Drop blank lines and trailing whitespace (the Spinnaker sample code prints lots of "endl << endl").
+    size_t end = line_.find_last_not_of(" \t\r");
+    if (end != std::string::npos)
+      spdlog::info("{}", line_.substr(0, end + 1));
+    line_.clear();
+  }
+  std::string line_;
+  std::mutex mutex_;
+};
+
+// Called by the engine right after loading this plugin, before init().
+#if _WIN64
+extern "C" __declspec(dllexport) void set_log_callback(nw_log_fn fn, const char* name)
+#else
+extern "C" void set_log_callback(nw_log_fn fn, const char* name)
+#endif
+{
+  auto logger = std::make_shared<spdlog::logger>(name, std::make_shared<nw_forward_sink>(fn, name));
+  logger->set_level(spdlog::level::trace); // The engine's logger decides what's shown
+  spdlog::set_default_logger(logger);
+
+  static nw_cout_to_log cout_buf;
+  std::cout.rdbuf(&cout_buf);
+}
 
 #if _WIN64
 #include <windows.h>

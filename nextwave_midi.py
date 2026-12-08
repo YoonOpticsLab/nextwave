@@ -1,3 +1,4 @@
+import logging
 import numpy as np
 import midi
 
@@ -37,7 +38,7 @@ class nextwave_midi():
                 try:
                     command1 = self.commands[which]
                 except:
-                    print( "Unrecognized MIDI command")
+                    logging.getLogger("midi").warning("Unrecognized MIDI command: %s", which)
                     return
 
                 value = msg[1]

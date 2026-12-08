@@ -55,6 +55,55 @@ std::thread(thread_entry).detach();
 using namespace std::chrono;
 
 #include "spdlog/spdlog.h"
+#include "spdlog/sinks/stdout_color_sinks.h"
+#include "spdlog/sinks/basic_file_sink.h"
+#include <ctime>
+#include <mutex>
+#include "nextwave_log.h"
+
+// ---- Logging ----
+// Console + logs/engine_<date>_<time>.log. Plugins log through this too (see nextwave_log.h),
+// each under its own name, e.g. [flir], [alpao].
+#define NW_LOG_PATTERN "[%Y-%m-%d %H:%M:%S.%e] [%-11n] [%^%l%$] %v"
+
+static void setup_logging(void)
+{
+  char stamp[32];
+  std::time_t now = std::time(nullptr);
+  std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", std::localtime(&now));
+  std::string filename = std::string("logs/engine_") + stamp + ".log";
+
+  auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
+  std::vector<spdlog::sink_ptr> sinks{ console_sink };
+  try {
+    sinks.push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(filename)); // Creates logs/ if needed
+  } catch (const spdlog::spdlog_ex& e) {
+    std::cerr << "Can't open log file " << filename << ": " << e.what() << "\n"; // Console logging still works
+  }
+
+  auto logger = std::make_shared<spdlog::logger>("engine", sinks.begin(), sinks.end());
+  logger->set_pattern(NW_LOG_PATTERN);
+  logger->set_level(spdlog::level::debug);
+  logger->flush_on(spdlog::level::info); // Every line reaches the file at once, so a crash loses nothing
+  spdlog::set_default_logger(logger);
+  spdlog::info("Logging to {}", filename);
+}
+
+// Plugins call this (through their set_log_callback) for every message they log.
+static void log_from_plugin(int level, const char* name, const char* msg)
+{
+  static std::mutex mutex;
+  std::shared_ptr<spdlog::logger> logger;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    logger = spdlog::get(name);
+    if (!logger) {
+      logger = spdlog::default_logger()->clone(name); // Same console + file sinks, different name
+      spdlog::register_logger(logger);
+    }
+  }
+  logger->log((spdlog::level::level_enum)level, "{}", msg);
+}
 
 // Hints: https://stackoverflow.com/questions/11741580/dlopen-loadlibrary-on-same-application
 
@@ -88,7 +137,8 @@ void ErrorExit(LPTSTR lpszFunction)
     StringCchPrintf((LPTSTR)lpDisplayBuf, 
         LocalSize(lpDisplayBuf) / sizeof(TCHAR),
         TEXT("%s failed with error %d: %s"), 
-        lpszFunction, dw, lpMsgBuf); 
+        lpszFunction, dw, lpMsgBuf);
+    spdlog::error("{}", (const char*)lpDisplayBuf);
     MessageBox(NULL, (LPCTSTR)lpDisplayBuf, TEXT("Error"), MB_OK); 
 
     LocalFree(lpMsgBuf);
@@ -104,7 +154,7 @@ void chkerr(void)
 #else
   char *errstr = dlerror();
   if (errstr != NULL) {
-    std::cout << "Error: " << errstr << "\n" << std::flush;
+    spdlog::error("{}", errstr);
   }
 #endif
 }
@@ -149,8 +199,11 @@ int load_module(std::string name, std::string params, std::list<struct module> &
   };
 
   spdlog::info("Name: {}", name);
+  std::string short_name = name.substr(std::string("plugin_").size()); // Log name, e.g. "flir"
+  bool in_exe = false; // Centroiding is linked into the exe and already uses the engine's logger
 #if _WIN64
   if (name=="plugin_centroiding") {
+    in_exe = true;
     spdlog::info("Local exe override");
     // Centroiding need to live in the EXE (I think linking with the AF DLL problematic)
     handle=GetModuleHandle(NULL);
@@ -163,11 +216,30 @@ int load_module(std::string name, std::string params, std::list<struct module> &
   handle=dlopen(name.c_str(), RTLD_NOW|RTLD_LOCAL);
 #endif
 
-  if (handle<(void*)0) {
-    spdlog::error("Couldn't load '{}'\n",name);
-    chkerr();
+  if (handle==0) { // LoadLibrary/dlopen return NULL on failure
+#if _WIN64
+    // 126 = the DLL or one of ITS dependencies (e.g. a vendor SDK DLL not on PATH) wasn't found
+    spdlog::error("Couldn't load '{}' (Windows error {}). Are the SDK folders on PATH (runonce.bat)?",
+                  name, (unsigned long)GetLastError());
+#else
+    spdlog::error("Couldn't load '{}': {}", name, dlerror());
+#endif
     return -1;
   };
+
+  // Route the plugin's logging through ours, before its init() runs.
+  if (!in_exe) {
+    nw_set_log_callback_fn set_log_callback;
+#if _WIN64
+    *(void **)(&set_log_callback) = (void *)GetProcAddress((HMODULE)handle, NW_SET_LOG_CALLBACK);
+#else
+    *(void **)(&set_log_callback) = dlsym(handle, NW_SET_LOG_CALLBACK);
+#endif
+    if (set_log_callback)
+      set_log_callback(log_from_plugin, short_name.c_str());
+    else
+      spdlog::warn("{} has no {}(): its messages won't be in the log", name, NW_SET_LOG_CALLBACK);
+  }
 
   // Error check. What to do if can't load?
   //chkerr();
@@ -202,9 +274,17 @@ int load_module(std::string name, std::string params, std::list<struct module> &
 
  //chkerr(); // I think this is the one that was failing on the first module
 
+ if (aModule.fp_init==NULL || aModule.fp_do_process==NULL || aModule.fp_close==NULL) {
+   spdlog::error("{} is missing init/process/plugin_close", name);
+   return -1;
+ }
+
  spdlog::info("Loaded {} {}", name, handle);
  int result=(**aModule.fp_init)(params.c_str());
- spdlog::info("Inited {} {}", name, handle);
+ if (result != 0)
+   spdlog::error("{} init failed (returned {})", name, result);
+ else
+   spdlog::info("Inited {} {}", name, handle);
 
  listModules.push_back(aModule);
  return 0; // OK
@@ -214,13 +294,15 @@ using std::to_string;
 
 int main(int argc, char** argv)
 {
+  setup_logging();
+
   if (argc<2) {
-    std::cout << "Please specify a config file." << "\n";
+    spdlog::error("Please specify a config file.");
     exit(-1);
   };
   std::string filename_config = argv[1];
 
-  spdlog::info("Main");
+  spdlog::info("Main, config {}", filename_config);
 
   using namespace boost::interprocess;
 #if _WIN64
@@ -263,6 +345,16 @@ int main(int argc, char** argv)
     mapped_region shmem_region3{ shmem3, read_write };
     mapped_region shmem_region4{ shmem4, read_write };
 
+  struct shmem_header* pShmem1 = (struct shmem_header*) shmem_region1.get_address();
+  struct shmem_boxes_header* pShmemBoxes = (struct shmem_boxes_header*) shmem_region3.get_address();
+  struct shmem_log_entry* pShmemLog = (struct shmem_log_entry*) shmem_region4.get_address();
+
+  // Clear these before anything else, since num_boxes is the sentinel for "UI is ready".
+  // This must happen BEFORE loading plugins: camera init can take seconds, and the UI
+  // (started at the same time) may already have written its boxes by then.
+  pShmemBoxes->num_boxes=0;
+  pShmem1->log_index=0;
+
   // Read config file with modules
   std::list<struct module> listModules;
   std::ifstream fil(filename_config);
@@ -272,21 +364,18 @@ int main(int argc, char** argv)
     std::string name=it.key();
     std::string value=to_string(it.value());
 
+    if (name.find("plugin") != 0)
+      continue; // Not a plugin (e.g. "params"): nothing to load
+
     spdlog::info("{} About to load", name);
 
     int err=load_module(name, value, listModules);
-    spdlog::info("{} Loaded OK", name);
+    if (err==0)
+      spdlog::info("{} Loaded OK", name);
   }
 	spdlog::info("Before Q");
 	spdlog::info("{} modules", listModules.size());
 
-  struct shmem_header* pShmem1 = (struct shmem_header*) shmem_region1.get_address();
-  struct shmem_boxes_header* pShmemBoxes = (struct shmem_boxes_header*) shmem_region3.get_address();
-  struct shmem_log_entry* pShmemLog = (struct shmem_log_entry*) shmem_region4.get_address();
- 
-  // Clear this before start anything since use as a sentinel
-  pShmemBoxes->num_boxes=0;
-  pShmem1->log_index=0;
   pShmem1->total_frames=0;
   pShmem1->recording=0;
 
@@ -298,7 +387,11 @@ int main(int argc, char** argv)
 
   pShmem1->frames_left=-1; // Since unsigned, this will actually be a huge number
 
-#define START_TIMEOUT 10 // Automatically stop if we don't start within 10 seconds
+// Automatically stop if the UI hasn't set a mode and search boxes within this many seconds.
+// The UI and engine start together (run_nextwave.bat) and UI startup can take well over 10 s
+// on a cold start, so this needs plenty of slack.
+#define START_TIMEOUT 60
+  spdlog::info("Waiting up to {} s for UI", START_TIMEOUT);
   boost::chrono::high_resolution_clock::time_point time_wait_sync = boost::chrono::high_resolution_clock::now();
   while ( pShmem1->mode==MODE_OFF || pShmemBoxes->num_boxes==0 ) {
     // sleep until the UI is ready to tell us to do something
@@ -306,7 +399,7 @@ int main(int argc, char** argv)
     boost::chrono::high_resolution_clock::time_point time_now = boost::chrono::high_resolution_clock::now();
 	boost::chrono::duration<double>time_waiting = (time_now - time_wait_sync);
 	if (time_waiting.count() > START_TIMEOUT) {
-		spdlog::error("Timeout waiting for UI" );
+		spdlog::error("Timeout waiting for UI ({} s): mode={}, num_boxes={}", START_TIMEOUT, (int)pShmem1->mode, (int)pShmemBoxes->num_boxes);
 		goto exit;
 	}
   }
@@ -322,7 +415,20 @@ int main(int argc, char** argv)
   uint8_t nAOSkipFrames=0;
   boost::chrono::high_resolution_clock::time_point time_start = boost::chrono::high_resolution_clock::now();
 
+  uint8_t last_mode_logged = 0xFE; // Not a real mode, so the first mode gets logged
   while ( pShmem1->mode!=MODE_QUIT  ) {
+
+    // Log every mode change from the UI (e.g. whether closed loop / AO is ever switched on)
+    uint8_t mode_now = pShmem1->mode;
+    if (mode_now != last_mode_logged) {
+      spdlog::info("Mode 0x{:02x}:{}{}{}{}{}", mode_now,
+                   (mode_now & MODE_READY) ? " READY" : "",
+                   (mode_now & MODE_SNAP) ? " SNAP" : "",
+                   (mode_now & MODE_AO) ? " AO(closed loop)" : "",
+                   (mode_now & MODE_FORCE_AO_START) ? " FORCE_AO_START" : "",
+                   (mode_now & MODE_FORCE_AO_DURING) ? " FORCE_AO_DURING" : "");
+      last_mode_logged = mode_now;
+    }
 
     //spdlog::info("Mode: {}, Frames lefT: {}", pShmem1->mode, pShmem1->frames_left);
 

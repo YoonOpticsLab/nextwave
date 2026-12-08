@@ -25,6 +25,7 @@ import numpy as np
 import sys
 import os
 import json
+import logging
 
 import matplotlib.cm as cmap
 
@@ -152,7 +153,7 @@ class NextWaveMainWindow(QMainWindow):
             json.dump(self.ui_state, f, indent=4)
         os.replace(UI_STATE_FILE + ".tmp", UI_STATE_FILE)
     except OSError as e:
-        print("Couldn't save UI state: %s" % e)
+        logging.getLogger("ui").warning("Couldn't save UI state: %s", e)
 
  def remember_widget(self, widget, key, handler, default=None):
     # Restore saved value (or default) into a slider/checkbox, apply it, then save on each change
@@ -1333,4 +1334,6 @@ def main():
 
 
 if __name__=="__main__":
+  import nwlog
+  nwlog.setup("ui") # Console + logs/ui_<date>_<time>.log, see nwlog.py
   main()

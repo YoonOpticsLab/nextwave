@@ -192,18 +192,18 @@ DECL process(char *params)
 
 DECL plugin_close(char *params)
 {
-  std::cout <<"P1 close\n" ;
+  spdlog::info("close");
   return 0;
 };
 
 DECL set_params(char* settings_as_json)
 {
-  std::cout <<"P1 set_params " << settings_as_json << "\n";
+  spdlog::info("set_params {}", settings_as_json);
   return 0;
 };
 
 DECL get_info(char* which_info)
 {
-  std::cout <<"P1 get_info";
+  spdlog::info("get_info");
   return 0;
 };

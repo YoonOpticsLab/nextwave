@@ -5,6 +5,9 @@ from threading import Thread
 import socket
 import os
 import time
+import logging
+
+log = logging.getLogger("sockets")
 
 WINDOWS=(os.name == 'nt')
 
@@ -24,15 +27,38 @@ class SocketDummy():
     def send(self,msg):
         return
 
+CONNECT_TIMEOUT_S=30  # How long to wait for engine.exe to open each port
+CONNECT_RETRY_S=0.2
+
 class SocketComponent():
     def __init__(self,port):
         self.port=port
         self.s = None
 
     def init(self):
-        self.s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.s.connect(("localhost", self.port))
+        # The engine opens each port only once its plugin is running (after camera init, etc.),
+        # and run_nextwave.bat starts the UI at the same time. So keep retrying until it's ready.
+        deadline = time.monotonic() + CONNECT_TIMEOUT_S
+        waiting_msg_shown = False
+        while True:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.connect(("localhost", self.port))
+                self.s = s
+                if waiting_msg_shown:
+                    log.info("Connected to engine on port %d", self.port)
+                return
+            except ConnectionRefusedError:
+                s.close() # A failed socket can't be reused for another connect
+                if time.monotonic() > deadline:
+                    raise ConnectionRefusedError(
+                        f"engine.exe never opened port {self.port} (waited {CONNECT_TIMEOUT_S} s). "
+                        "Is the engine running, and is this plugin enabled in config.json?")
+                if not waiting_msg_shown:
+                    log.info("Waiting for engine on port %d...", self.port)
+                    waiting_msg_shown = True
+                time.sleep(CONNECT_RETRY_S)
 
     def send(self,msg):
         if not self.s is None:
@@ -60,7 +86,7 @@ class NextwaveSocketComm():
         if "plugin_alpao" in self.ui.json_data:
             self.alpao = SocketComponent(SOCKET_ALPAO)
         else:
-            print("loaded Dummy AO")
+            log.info("No plugin_alpao in config: using dummy AO socket")
             self.alpao = SocketDummy(SOCKET_ALPAO)
         self.alpao.init()
 
