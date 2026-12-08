@@ -14,7 +14,10 @@ from scipy.ndimage import gaussian_filter
 
 import mmap
 import struct
+import logging
 import extract_memory
+
+log = logging.getLogger("ui")
 
 import zernike_functions
 import iterative
@@ -86,6 +89,10 @@ class NextwaveEngine():
         self.condition = 9999
         
         self.ao_precondition = True # Fancy Tikhonov preconditioning
+
+        # Set by update_influence when the search boxes don't match the influence matrix
+        # (e.g. wrong pupil size in the XML). While set, AO and static mirror shapes are refused.
+        self.influence_problem = None
         
     def init(self):
         if not self.ui.offline_only:
@@ -434,6 +441,8 @@ class NextwaveEngine():
 #        valid_indices = np.concatenate( (valid_boxes*2, valid_boxes*2+1) )
         valid_indices = np.vstack( (valid_boxes*2, valid_boxes*2+1) ).T.flatten()       
         self.influence = self.influence_full[:,valid_indices]
+
+        self.check_influence_matches_boxes(filename_influence, max_boxes, XX.flatten()[valid_boxes], YY.flatten()[valid_boxes])
         np.save('infl', self.influence )
 
         if True: # This is all for zonal, which we may not use
@@ -547,7 +556,50 @@ class NextwaveEngine():
         self.slope = slope
         #print ("CompZ spot means:",np.mean(self.spot_displace_x), np.mean(self.spot_displace_y))
 
+    def check_influence_matches_boxes(self, filename, grid_n, infl_x, infl_y):
+        """The realtime engine multiplies the slopes of box i by row i of the reconstructor, so the
+        search boxes must be exactly the boxes the influence matrix was built for (same count, same
+        order). This depends on the pupil size in the XML. Log both, and refuse AO if they differ."""
+        ri = self.pupil_radius_pixel / self.box_spacing_pixel  # pupil radius, in boxes
+        sb_x = self.norm_x * ri
+        sb_y = self.norm_y * ri
+        n_sb = len(sb_x)
+        n_infl = len(infl_x)
+
+        log.info("Influence matrix %s: %dx%d grid, %d boxes inside pupil | Search boxes: %d "
+                 "(pupil diam %.3f mm = radius %.1f px = %.2f boxes)",
+                 filename, int(grid_n), int(grid_n), n_infl, n_sb,
+                 self.pupil_radius_mm*2, self.pupil_radius_pixel, ri)
+
+        problem = None
+        if n_sb != n_infl:
+            problem = ("Pupil size doesn't match the influence matrix: %d search boxes, but the "
+                       "matrix (%dx%d grid) has %d boxes inside this pupil.\n\n"
+                       "Pupil: %.3f mm (radius %.2f boxes). The matrix's grid holds a radius of "
+                       "about %.1f boxes. Check OPTICS_PupilDiameter / PupilMagnificationFactor in "
+                       "the XML, or recalibrate at this pupil size."
+                       % (n_sb, grid_n, grid_n, n_infl, self.pupil_radius_mm*2, ri, grid_n/2.0))
+        elif not (np.allclose(sb_x, infl_x) and np.allclose(sb_y, infl_y)):
+            problem = ("Search boxes and influence matrix have the same count (%d) but different "
+                       "box positions (grid of %dx%d is offset by half a box?). Recalibrate at "
+                       "this pupil size." % (n_sb, grid_n, grid_n))
+
+        if problem:
+            log.error("AO DISABLED: %s", problem.replace("\n\n", " "))
+            if problem != self.influence_problem: # Only pop up once per new problem
+                try:
+                    from PyQt5.QtWidgets import QMessageBox
+                    QMessageBox.warning(self.ui, "AO disabled: pupil / influence mismatch", problem)
+                except Exception as e:
+                    log.warning("Could not show message box: %s", e)
+        elif self.influence_problem:
+            log.info("Search boxes match the influence matrix again; AO allowed.")
+        self.influence_problem = problem
+
     def apply_static_mirror(self,zerns_new,Z_TERMS=65):
+        if self.influence_problem:
+            log.warning("Static mirror shape not applied: %s", self.influence_problem.split("\n")[0])
+            return
         # TODO: see also apply_zernikes
         
         slopes = self.slope * 0

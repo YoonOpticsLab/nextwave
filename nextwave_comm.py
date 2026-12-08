@@ -1,3 +1,4 @@
+import logging
 import numpy as np
 import sys
 import os
@@ -317,6 +318,12 @@ class NextwaveEngineComm():
                     print (num_boxes, self.centroids_x[100], self.centroids_y[100]  )
 
     def set_mode(self, val):
+        # Refuse AO (closed loop / forced AO update) while the boxes don't match the influence matrix
+        AO_BITS = 0x08 | 0x20 | 0x40 # MODE_AO, MODE_FORCE_AO_START, MODE_FORCE_AO_DURING
+        problem = getattr(self.parent, "influence_problem", None)
+        if val != 0xFF and (val & AO_BITS) and problem:
+            logging.getLogger("ui").warning("AO not started: %s", problem.split("\n")[0])
+            val &= ~AO_BITS
         if not self.ui.offline_only:
             buf = ByteStream()
             buf.append(val) # TODO: MODE_CENTROIDING

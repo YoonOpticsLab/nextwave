@@ -30,6 +30,20 @@ int loop=0;
 
 #define CLAMP_VAL 0.9
 
+#include <chrono>
+
+// The Alpao SDK reports errors through return codes and GetLastError(), not exceptions.
+static std::string alpao_last_error(void)
+{
+  char buf[512] = "";
+  acs::UInt code = acs::DM::GetLastError(buf, sizeof(buf));
+  return std::string(buf) + " (code " + std::to_string(code) + ")";
+}
+
+// Send failures: log the first one with its message, then a count every few seconds (not every frame).
+static int send_failures = 0;
+static int send_failures_total = 0;
+
 //PLUGIN_API(alpao,init,char *params)
 DECL init(void)
 {
@@ -40,12 +54,13 @@ DECL init(void)
 #if REAL_AO  
   dm = new acs::DM( "BAX581" );
   
-  if (dm==NULL) { 
-	spdlog::error("ALPAO DM failed");
+  if (dm==NULL || !acs::DM::Check()) {
+	spdlog::error("ALPAO DM BAX581 failed to open: {}", alpao_last_error());
 	return -1;
 }
 
   num_act = (int)dm->Get( "NbOfActuator" );
+  spdlog::info("ALPAO DM BAX581 opened, {} actuators", num_act);
 #else
   num_act=97;
 #endif
@@ -133,7 +148,12 @@ DECL process(char *commands)
 	// Not sure why/if Stop() is needed.. (drc 06/2024)
 	try
 	{
-	 dm->Send( data );
+	 if (dm->Send( data ) != acs::SUCCESS) {
+	   if (send_failures_total == 0)
+	     spdlog::error("ALPAO DM Send failed: {}", alpao_last_error());
+	   send_failures++;
+	   send_failures_total++;
+	 }
 	 dm->Stop();
 	}
 	catch (std::exception e)
@@ -142,6 +162,24 @@ DECL process(char *commands)
 	}
 #endif
   };
+
+  // Summary every 2 s: is the loop closed, and what is actually being sent to the mirror?
+  {
+    static auto last_summary = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+    auto now = std::chrono::steady_clock::now();
+    if (now - last_summary > std::chrono::seconds(2)) {
+      last_summary = now;
+      double max_offset = 0;
+      for (int i=0; i<num_act; i++) {
+        double o = std::fabs(pShmemBoxes->mirror_voltages_offsets[i]);
+        if (std::isfinite(o) && o > max_offset) max_offset = o;
+      }
+      spdlog::info("DM {} | sent min={:.4f} max={:.4f} mean={:.4f} | max |offset|={:.4f} | send failures: {} (total {})",
+                   loop ? "closed loop" : "open loop", mymin, mymax, mymean, max_offset,
+                   send_failures, send_failures_total);
+      send_failures = 0;
+    }
+  }
   
   //unlock(&pShmemBoxes->lock);
   return 0;
@@ -150,7 +188,7 @@ DECL process(char *commands)
 DECL plugin_close(char *params)
 //PLUGIN_API(alpao,plugin_close,char *params)
 {
-  std::cout <<"ALPAO close\n" ;
+  spdlog::info("close");
   
   //TODO: Zero mirror (?)
   delete [] data;
@@ -162,13 +200,13 @@ DECL plugin_close(char *params)
 
 PLUGIN_API(alpao,set_params,char *settings)
 {
-  std::cout <<"ALPAO set_params " << settings<< "\n";
+  spdlog::info("set_params {}", settings);
   return 0;
 };
 
 PLUGIN_API(alpao,get_info,char *which)
 {
-  std::cout <<"ALPAO get_info";
+  spdlog::info("get_info");
   return 0;
 };
 

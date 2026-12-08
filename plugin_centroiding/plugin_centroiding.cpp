@@ -19,6 +19,7 @@ using json=nlohmann::json;
 
 // UI Socket communication
 #include <cstring>
+#include <chrono>
 #define CENTROIDING_SOCKET 50008
 #include "socket.cpp"
 
@@ -247,13 +248,13 @@ void rcv_boxes(int width) {
         int posy=ibox_y+y;
         int idx_1d=posx*height+posy; // Column major // TODO: height
         if (ibox==0 && y<0) { // change y< for debugging
-          printf("%d %d %d\n",idx_1d, posx, posy);
+          spdlog::debug("box {} {} {}", idx_1d, posx, posy);
         }
 				//nbuffer[ibox*box_size*box_size+x*box_size+y]=idx_1d;
 				nbuffer[ibox*box_size*box_size+x*box_size+y]=idx_1d;
 			}
       if (ibox==0 && y<0) { // change y< for debugging
-        printf("\n");
+        // (was a blank debug line)
       }
 		}
 	}
@@ -285,12 +286,12 @@ void rcv_boxes(int width) {
   //spdlog::info("x0={} y0={}", x_ref0, y_ref0 );
 
 #if VERBOSE
-  printf("%f\n",(float)af::max<float>(gaf->seq1) );
-  printf("mn1: %f\n",(float)af::min<float>(gaf->seq1(af::span,1)) );
-  printf("mn2: %f\n",(float)af::min<float>(gaf->seq1(af::span,2)) );
-  printf("mx1: %f\n",(float)af::max<float>(gaf->seq1(af::span,1)) );
-  printf("mx2: %f\n",(float)af::max<float>(gaf->seq1(af::span,2)) );
-  printf("count1: %f\n",(float)af::count<float>(gaf->seq1(af::span,1)) );
+  spdlog::debug("seq1 max: {}", (float)af::max<float>(gaf->seq1));
+  spdlog::debug("mn1: {}", (float)af::min<float>(gaf->seq1(af::span,1)));
+  spdlog::debug("mn2: {}", (float)af::min<float>(gaf->seq1(af::span,2)));
+  spdlog::debug("mx1: {}", (float)af::max<float>(gaf->seq1(af::span,1)));
+  spdlog::debug("mx2: {}", (float)af::max<float>(gaf->seq1(af::span,2)));
+  spdlog::debug("count1: {}", (float)af::count<float>(gaf->seq1(af::span,1)));
 #endif
 
 	nActuators = pShmemBoxes->nActuators;
@@ -503,14 +504,41 @@ int find_centroids_af(unsigned char *buffer, int width, int height) {
 	valids = (metrics >= 0.0) && (minimum_thresh>0.04) && !af::isNaN (gaf->sums_x) && !af::isInf (gaf->sums_x); 
 
   af::array idx_valid=af::where(valids); // Array of non-zeros
-  
+
+  // Summary for the log every 2 s: what the metric actually sees.
+  {
+    static auto last_summary = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+    auto now = std::chrono::steady_clock::now();
+    if (now - last_summary > std::chrono::seconds(2)) {
+      last_summary = now;
+      spdlog::info("Metric {} thresh={:.3f} | metric min={:.3f} median={:.3f} max={:.3f} | valid {}/{} | image mean={:.3f} bg_sub={}",
+                   bUseMetric ? "ON" : "off", fMetricThreshold,
+                   af::min<float>(metrics), af::median<float>(metrics), af::max<float>(metrics),
+                   (int)af::count<float>(valids), num_boxes, af::mean<float>(gaf->im), (int)bDoSubtractBackground);
+    }
+  }
+
   //gaf->delta_x( af::where(valids==0) ) = af::NaN;
 
   af::dim4 dims=idx_valid.dims();
   //spdlog::info("Valids={} {}",dims[0], dims[1]);
+  {
+    static bool no_valid_logged = false; // Log changes only, not every frame
+    if (dims[0]==0 && !no_valid_logged) {
+      spdlog::warn("No valid boxes: skipping centroiding until some pass (metric thresh={:.3f})", fMetricThreshold);
+      no_valid_logged = true;
+    } else if (dims[0]>0 && no_valid_logged) {
+      spdlog::info("Valid boxes again: {}", (int)dims[0]);
+      no_valid_logged = false;
+    }
+  }
   if (dims[0]==0 ) {
-	spdlog::info("No valid. Skipping. {} {}",dims[0], dims[1]);
-	// TODO: Maybe NaN all of them ?
+    // Still publish the metric and the (all zero) valid flags, so the UI shows every box as rejected
+    // instead of the last frame that had valid boxes.
+    uint8_t *host_metric0 = (metrics*100.0).as(u8).host<uint8_t>();
+    memcpy(pShmemBoxes->centroid_metric, host_metric0, sizeof(uint8_t)*num_boxes);
+    af::freeHost(host_metric0);
+    memset(pShmemBoxes->centroid_valid, 0, sizeof(uint8_t)*num_boxes);
 	goto free_afterwards;
   }
  // Check that valids are okay
@@ -704,9 +732,11 @@ void process_ui_commands(void) {
 	
     case 'M':
       bUseMetric=1;
+      spdlog::info("Metric ON (thresh={:.3f})", fMetricThreshold);
       break;
 	case 'm':
       bUseMetric=0;
+      spdlog::info("Metric off");
       break;
 	  
    case 'W':
@@ -813,19 +843,19 @@ PLUGIN_API(centroiding,process,char *params)
 
 PLUGIN_API(centroiding,plugin_close,char *params)
 {
-  std::cout <<"CEN close\n" ;
+  spdlog::info("Centroiding close");
   return 0;
 };
 
 PLUGIN_API(centroiding,set_params,char *settings)
 {
-  std::cout <<"P1 set_params " << settings<< "\n";
+  spdlog::info("Centroiding set_params {}", settings);
   return 0;
 };
 
 PLUGIN_API(centroiding,get_info,char *which)
 {
-  std::cout <<"P1 get_info";
+  spdlog::info("Centroiding get_info");
   return 0;
 };
 
