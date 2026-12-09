@@ -176,7 +176,8 @@ def createUI(self):
     btnD = QPushButton("\u2193") # d
     btnD.clicked.connect(lambda: self.move_center(0,1) )
     layout1.addWidget(btnD, y_curr,5)
-    lbl = QLabel("Diameter (mm):")
+    lbl = QLabel("Pupil at eye (mm):")
+    lbl.setToolTip("Pupil diameter at the eye, as OPTICS_PupilDiameter in the XML. The boxes cover it times OPTICS_PupilMagnificationFactor on the lenslets.")
     layout1.addWidget(lbl, y_curr,0)
     self.line_pupil_diam = QLineEdit()
     self.line_pupil_diam.setMaxLength(6)
@@ -360,7 +361,7 @@ def createUI(self):
     layout1.addWidget(self.label_aobleed, y_curr,0)
     self.slider_aobleed = QSlider(orientation=Qt.Horizontal)
     self.slider_aobleed.setMinimum(0)
-    self.slider_aobleed.setMaximum(20)
+    self.slider_aobleed.setMaximum(50) # x0.001: bleed 0..0.050
     self.slider_aobleed.setValue(0)
     self.slider_aobleed.valueChanged.connect(self.slider_aobleed_changed)
     layout1.addWidget(self.slider_aobleed, y_curr,1)
@@ -445,10 +446,30 @@ def createUI(self):
     self.spin_extent.setValue(5)
     self.spin_extent.valueChanged.connect(self.spin_extent_changed)
     layout1.addWidget(self.spin_extent, y_curr,1)
+    self.chkBoxBackground = QCheckBox("Box background")
+    self.chkBoxBackground.setToolTip("Subtract each box's background (its median pixel) before the centroid. "
+                                     "Without it a bright background pulls centroids onto whole pixels.")
+    self.chkBoxBackground.setChecked(True)
+    self.chkBoxBackground.stateChanged.connect(self.do_box_background)
+    layout1.addWidget(self.chkBoxBackground, y_curr,2)
     self.chkModalEdges = QCheckBox("Modal edges")
     self.chkModalEdges.setChecked(False)
     self.chkModalEdges.stateChanged.connect(self.do_modal_edges)
     layout1.addWidget(self.chkModalEdges, y_curr,3)
+    y_curr += 1
+
+    ### Closed loop holds the mirror while too few boxes are valid
+    self.label_min_valid = QLabel("Min valid boxes (AO):")
+    self.label_min_valid.setToolTip("Closed loop holds the mirror (no updates) while fewer than this share of "
+                                    "boxes pass the metric/brightness checks, e.g. during a blink. 0 = off")
+    layout1.addWidget(self.label_min_valid, y_curr,0)
+    self.spin_min_valid = QSpinBox()
+    self.spin_min_valid.setRange(0, 100)
+    self.spin_min_valid.setSuffix(" %")
+    self.spin_min_valid.setValue(50)
+    self.spin_min_valid.setToolTip(self.label_min_valid.toolTip())
+    self.spin_min_valid.valueChanged.connect(self.spin_min_valid_changed)
+    layout1.addWidget(self.spin_min_valid, y_curr,1)
     y_curr += 1
 
     ### Tikhanov correction

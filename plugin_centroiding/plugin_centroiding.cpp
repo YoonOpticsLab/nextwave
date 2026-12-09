@@ -44,6 +44,10 @@ uint8_t bBackgroundSet=0; // First time
 uint8_t bUseMetric=0;
 uint8_t bDoRemoveTipTilt=1; // Default to yes, subtract off tip/tilt
 uint8_t bDoModalEdges=0;
+// Subtract each box's own background (its median pixel) before the centre of mass. Without it a
+// flat background inside the sub-box pulls every centroid toward the sub-box centre, i.e. onto the
+// brightest whole pixel ("pixel locking"), and shrinks the measured spot motion.
+uint8_t bBoxBackground=1;
 
 int16_t autoBack=-1;
 
@@ -51,6 +55,9 @@ float fThreshold=0.0;
 float fGain=1.0;
 float fMetricThreshold=0.5;
 float fBleed=0.0;
+// Closed loop holds the mirror (no update) while fewer than this fraction of boxes are valid:
+// the reconstructor is for all boxes, so a few valid ones give wrong commands. 0 = off.
+float fMinValidFraction=0.5;
 
 int nDelay=1;
 // Sub-mask half-width around the brightest pixel in each box: (extent*2+1) on a side.
@@ -483,10 +490,23 @@ int find_centroids_af(unsigned char *buffer, int width, int height) {
 	
 	gaf->sums = af::sum( gaf->im2 * box_masks, 0);
     af::array metrics = gaf->sums / af::sum( gaf->im2, 0); // BurnsLab metric:  ratio of entire box to sub-box
-	
+	// (Metric and the brightness check below stay on the raw pixels, so their thresholds mean the same as before.)
+
 	// Sum all pixels divide by total to get center of mass
-	gaf->sums_x = af::sum( gaf->x_reshape * box_masks, 0) / gaf->sums;
-	gaf->sums_y = af::sum( gaf->y_reshape * box_masks, 0) / gaf->sums;
+	if (bBoxBackground) {
+	  // Each box's background = its median pixel (the spot covers only a small part of the box)
+	  af::array box_bg = af::median( gaf->im2, 0 );
+	  af::array im2c = gaf->im2 - af::tile( box_bg, (unsigned)gaf->im2.dims(0), 1 );
+	  im2c = im2c * (im2c > 0) * box_masks;
+	  af::array xco = af::moddims( gaf->im_xcoor(gaf->seq1), gaf->new_dims );
+	  af::array yco = af::moddims( gaf->im_ycoor(gaf->seq1), gaf->new_dims );
+	  af::array sums_c = af::sum( im2c, 0 ); // 0 for a box with nothing above background -> NaN -> invalid
+	  gaf->sums_x = af::sum( im2c * xco, 0) / sums_c;
+	  gaf->sums_y = af::sum( im2c * yco, 0) / sums_c;
+	} else {
+	  gaf->sums_x = af::sum( gaf->x_reshape * box_masks, 0) / gaf->sums;
+	  gaf->sums_y = af::sum( gaf->y_reshape * box_masks, 0) / gaf->sums;
+	}
 
   gaf->sums_x(gaf->omits) = af::NaN;
   gaf->sums_y(gaf->omits) = af::NaN; 
@@ -518,10 +538,10 @@ int find_centroids_af(unsigned char *buffer, int width, int height) {
     auto now = std::chrono::steady_clock::now();
     if (now - last_summary > std::chrono::seconds(2)) {
       last_summary = now;
-      spdlog::info("Metric {} thresh={:.3f} | metric min={:.3f} median={:.3f} max={:.3f} | valid {}/{} | image mean={:.3f} bg_sub={}",
+      spdlog::info("Metric {} thresh={:.3f} | metric min={:.3f} median={:.3f} max={:.3f} | valid {}/{} | image mean={:.3f} bg_sub={} box_bg={}",
                    bUseMetric ? "ON" : "off", fMetricThreshold,
                    af::min<float>(metrics), af::median<float>(metrics), af::max<float>(metrics),
-                   (int)af::count<float>(valids), num_boxes, af::mean<float>(gaf->im), (int)bDoSubtractBackground);
+                   (int)af::count<float>(valids), num_boxes, af::mean<float>(gaf->im), (int)bDoSubtractBackground, (int)bBoxBackground);
     }
   }
 
@@ -529,6 +549,23 @@ int find_centroids_af(unsigned char *buffer, int width, int height) {
 
   af::dim4 dims=idx_valid.dims();
   //spdlog::info("Valids={} {}",dims[0], dims[1]);
+  // Too few valid boxes (but some): still measure and publish, but don't move the mirror.
+  // Counted before modal edges fills in the invalid ones.
+  bool bHoldMirror = false;
+  {
+    int n_valid = (int)dims[0];
+    int n_needed = (int)ceil(fMinValidFraction * num_boxes);
+    static bool hold_logged = false; // Log changes only
+    bHoldMirror = (n_valid > 0) && (n_valid < n_needed);
+    if (bHoldMirror && !hold_logged) {
+      spdlog::warn("Too few valid boxes ({}/{}, need {}): closed loop holds the mirror until enough pass",
+                   n_valid, num_boxes, n_needed);
+      hold_logged = true;
+    } else if (!bHoldMirror && n_valid > 0 && hold_logged) {
+      spdlog::info("Enough valid boxes again ({}/{}): closed loop resumes", n_valid, num_boxes);
+      hold_logged = false;
+    }
+  }
   {
     static bool no_valid_logged = false; // Log changes only, not every frame
     if (dims[0]==0 && !no_valid_logged) {
@@ -655,7 +692,7 @@ int find_centroids_af(unsigned char *buffer, int width, int height) {
   double *host_mirror_voltages = gaf->mirror_voltages.host<double>();
   auto save1 = pShmemBoxes->mirror_voltages[0]; // Debuggi
   
-	if ((pShmem->mode & MODE_AO) ) { // Closed loop
+	if ((pShmem->mode & MODE_AO) && !bHoldMirror) { // Closed loop (held while too few boxes are valid)
 	
 		double mirror_min=10, mirror_max=-10, mirror_mean=0;
 		for (int i=0; i<nActuators; i++) {
@@ -772,6 +809,22 @@ void process_ui_commands(void) {
       fGain=atof(msg+1);
       spdlog::info("G={}",fGain);
       break;
+    case 'K':
+      bBoxBackground=1;
+      spdlog::info("Centroids: per-box background subtraction ON");
+      break;
+    case 'k':
+      bBoxBackground=0;
+      spdlog::info("Centroids: per-box background subtraction off");
+      break;
+    case 'V': {
+      float f = (float)atof(msg+1);
+      if (f < 0) f = 0;
+      if (f > 1) f = 1;
+      fMinValidFraction = f;
+      spdlog::info("Min valid boxes for closed loop={:.0f}%", fMinValidFraction*100);
+      break;
+    }
     case 'X': {
       int extent=atoi(msg+1);
       if (extent < 0) extent = 0;

@@ -82,6 +82,9 @@ class NextwaveEngine():
         self.aobleed = 0.0
         self.aorate = 1.0
         self.extent = 5
+        self.min_valid = 50 # %: below this, the Zernikes (and the mirror in closed loop) are held
+        self.zernikes_held = False
+        self.valid_count = 0
         self.dmfill = 1.0
         self.omits = np.zeros( 0, dtype='uint8' ) # Need to do early
         
@@ -519,6 +522,18 @@ class NextwaveEngine():
         spot_displace_x =   self.ref_x - self.centroids_x
         spot_displace_y = (self.ref_y - self.centroids_y)
 
+        # Too few valid boxes (e.g. a blink): filling the rest from neighbours or with 0 gives
+        # nonsense Zernikes, so keep the last good ones, as the engine holds the mirror
+        valid = ~(np.isnan(spot_displace_x) | np.isnan(spot_displace_y))
+        self.valid_count = int(np.count_nonzero(valid))
+        n_needed = int(np.ceil(self.min_valid/100.0 * self.num_boxes))
+        if self.valid_count == 0 or self.valid_count < n_needed:
+            self.zernikes_held = True
+            if self.zernikes is None:
+                self.zernikes = np.zeros(len(self.zterms_full)) # Nothing good yet
+            return
+        self.zernikes_held = False
+
         # Not sure whether should do this:
         # DRC: I am restoring this on 2026/03/06 (!) Breaking?
         spot_displace_x -= np.nanmean( spot_displace_x )
@@ -734,6 +749,11 @@ class NextwaveEngine():
         # Centroiding sub-mask half-width (pixels) around each box's brightest pixel
         self.extent = int(val)
         self.ui.sockets.centroiding.send(b"X%d\x00"%(self.extent) )
+
+    def min_valid_set(self,percent):
+        # Closed loop holds the mirror while fewer than this % of boxes are valid
+        self.min_valid = int(percent)
+        self.ui.sockets.centroiding.send(b"V%f\x00"%(self.min_valid/100.0) )
 
     def aorate_do(self):
         self.ui.sockets.centroiding.send(b"D%d\x00"%(self.aorate) )

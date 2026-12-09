@@ -571,12 +571,21 @@ class NextWaveMainWindow(QMainWindow):
     #self.text_status.setText(s)
 
     if not self.engine.zernikes is None:
-        rms,rms5p,cylinder,sphere,axis=calc_rms(self.engine.zernikes, self.engine.pupil_radius_mm)
+        # Coefficients (um) are the same at the eye and at the lenslets, but diopters need the radius
+        # at the eye: the lenslet-plane radius divided by the pupil magnification
+        eye_radius_mm = self.engine.pupil_radius_mm / getattr(self.engine, "pupil_mag", 1.0)
+        rms,rms5p,cylinder,sphere,axis=calc_rms(self.engine.zernikes, eye_radius_mm)
         # RMS history: one point per new set of Zernikes (not per refresh, so idle stays idle)
         if not np.array_equal(self.engine.zernikes, getattr(self, "_rms_last_zernikes", None), equal_nan=True):
             self._rms_last_zernikes = np.array(self.engine.zernikes, copy=True)
             self.rms_history.add(rms, rms5p)
         left_chars=15
+        # Too few valid boxes: the values are the last good ones; show that by colour only, so the text
+        # doesn't jump around
+        held = getattr(self.engine, "zernikes_held", False) is True
+        if held != getattr(self, "_stats_held", None):
+            self._stats_held = held
+            self.text_stats.setStyleSheet("QTextEdit { color: red; }" if held else "")
         str_stats=f"{'RMS':<15}= {rms:3.4f}\n"
         str_stats+=f"{'HORMS':<15}= {rms5p:3.2f}\n"
         str_stats+=f"{'Sphere(+cyl)':<15}= {sphere:3.2f}\n"
@@ -595,7 +604,9 @@ class NextWaveMainWindow(QMainWindow):
     if not self.line_centery.isModified():
       self.line_centery.setText(str(self.cy) )
     if not self.line_pupil_diam.isModified():
-      self.line_pupil_diam.setText(str(self.engine.pupil_diam) )
+      # The eye's pupil (as in the XML), not the magnified one at the lenslets: Init multiplies
+      # this by the magnification, so showing the magnified value would apply it twice
+      self.line_pupil_diam.setText("%g" % round(self.engine.pupil_diam / getattr(self.engine, "pupil_mag", 1.0), 4))
 
     if not self.offline_only:
       if self.engine.fps0!=0:
@@ -924,13 +935,19 @@ class NextWaveMainWindow(QMainWindow):
     self.engine.metric_set( val  )
 
  def slider_aobleed_changed(self):
-    self.engine.aobleed_set( self.slider_aobleed.value()/100.0 )
+    self.engine.aobleed_set( self.slider_aobleed.value()/1000.0 ) # 0..0.050 in steps of 0.001
 
  def slider_aogain_changed(self):
     self.engine.aogain_set( self.slider_aogain.value()/100.0 )
 
  def spin_extent_changed(self):
     self.engine.extent_set( self.spin_extent.value() )
+
+ def do_box_background(self):
+    self.sockets.centroiding.send(b"K\x00" if self.chkBoxBackground.isChecked() else b"k\x00")
+
+ def spin_min_valid_changed(self):
+    self.engine.min_valid_set( self.spin_min_valid.value() )
 
  def slider_aorate_changed(self):
     self.engine.aorate_set( self.slider_aorate.value() )
@@ -1477,8 +1494,11 @@ def main():
   # Set defaults: TODO: pull from XML
   win.slider_defocus.setValue(1000)
   win.remember_widget(win.slider_aogain, "ao_gain", win.slider_aogain_changed, 50)
+  win.remember_widget(win.slider_aobleed, "ao_bleed", win.slider_aobleed_changed, 0)
   win.remember_widget(win.slider_aorate, "ao_delay", win.slider_aorate_changed)
   win.remember_widget(win.spin_extent, "centroid_extent", win.spin_extent_changed, 5)
+  win.remember_widget(win.chkBoxBackground, "box_background", win.do_box_background, True)
+  win.remember_widget(win.spin_min_valid, "min_valid_percent", win.spin_min_valid_changed, 50)
   win.restore_display_toggles()
   win.remember_widget(win.slider_metric, "metric_threshold", win.slider_metric_changed, 200)
   win.remember_widget(win.chkActivateMetric, "metric_active", win.activate_metric)
