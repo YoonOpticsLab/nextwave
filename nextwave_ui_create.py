@@ -12,7 +12,7 @@ import numpy as np
 
 from pyqtgraph.parametertree import ParameterTree
 
-from nextwave_widgets import ActuatorPlot, MyBarWidget, WavefrontMap, ConditionPlot
+from nextwave_widgets import ActuatorPlot, MyBarWidget, WavefrontMap, ConditionPlot, RMSHistory
 
 # Spot image display toggles: (attribute, checkbox text, keyboard key, tooltip)
 DISPLAY_TOGGLES = [
@@ -93,7 +93,11 @@ def createUI(self):
 
     self.bar_plot = MyBarWidget()
     self.bar_plot.app = self
-    layout.addWidget(self.bar_plot,5)
+    row_bars = QHBoxLayout()
+    row_bars.setSpacing(2)
+    row_bars.addWidget(self.bar_plot.make_lock_widget()) # Y lock and slider, on the left
+    row_bars.addWidget(self.bar_plot, 1)
+    layout.addLayout(row_bars,5)
     self.widget_centrals.setLayout(layout)
 
     # Display panels: each goes in its own dock (see the end of createUI)
@@ -102,6 +106,7 @@ def createUI(self):
     self.wavefront_map = WavefrontMap(self)
     if not hasattr(self, "condition_plot"):
         self.condition_plot = ConditionPlot()
+    self.rms_history = RMSHistory()
 
     self.widget_controls = QWidget()
     layout=QVBoxLayout()
@@ -613,13 +618,16 @@ def createUI(self):
     self.dock_wavefront = make_dock("Wavefront", "dock_wavefront", self.wavefront_map)
     self.dock_condition = make_dock("Condition #", "dock_condition", self.condition_plot)
     self.dock_controls = make_dock("Controls", "dock_controls", self.widget_controls)
-    self.docks = [self.dock_dm, self.dock_wavefront, self.dock_condition, self.dock_controls]
+    self.dock_rms = make_dock("RMS history", "dock_rms", self.rms_history)
+    self.docks = [self.dock_dm, self.dock_wavefront, self.dock_condition, self.dock_rms, self.dock_controls]
 
     # Default: a display column (DM / wavefront / condition) then the controls, on the right
     self.addDockWidget(Qt.RightDockWidgetArea, self.dock_dm)
     self.splitDockWidget(self.dock_dm, self.dock_controls, Qt.Horizontal)
     self.splitDockWidget(self.dock_dm, self.dock_wavefront, Qt.Vertical)
     self.splitDockWidget(self.dock_wavefront, self.dock_condition, Qt.Vertical)
+    self.tabifyDockWidget(self.dock_condition, self.dock_rms) # Tabs at the bottom of the display column
+    self.dock_rms.raise_()
     self.resizeDocks([self.dock_dm, self.dock_controls], [450, 640], Qt.Horizontal)
     self.resizeDocks([self.dock_dm, self.dock_wavefront, self.dock_condition], [380, 380, 220], Qt.Vertical)
     self.default_dock_state = self.saveState(DOCK_STATE_VERSION)

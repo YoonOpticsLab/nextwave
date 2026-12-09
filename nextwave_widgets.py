@@ -329,13 +329,83 @@ class MyBarWidget(pg.PlotWidget):
         return super(MyBarWidget, self).eventFilter(obj, event)
 
     def clamp_current_ylim(self):
-        if self.ylim_manual is None:
-            ranges = self.viewRange()
-            #ranges = self.getViewBox().viewRange() # The first one works okay, keeping this here just in case needed
-            self.ylim_manual = ranges[1][1] # ymax
+        """H key: toggle the Y lock."""
+        self.make_lock_widget()
+        self.chkLock.toggle()
+
+    # Y range lock: unlocked, the Y axis autoscales as before and the slider just shows ±|largest bar|;
+    # locked (tick, H, or move the slider), the axis stays at the slider's ±value
+    LIM_MIN, LIM_MAX, SLIDER_STEPS = 0.001, 10.0, 400 # Microns, log slider
+
+    def make_lock_widget(self):
+        """The lock checkbox, vertical slider and value, to put on the plot's left."""
+        if hasattr(self, "lock_widget"):
+            return self.lock_widget
+        w = QWidget()
+        col = QVBoxLayout(w)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(2)
+        self.lbl_lim = QLabel()
+        self.lbl_lim.setAlignment(Qt.AlignHCenter)
+        col.addWidget(self.lbl_lim)
+        self.slider = QSlider(Qt.Vertical)
+        self.slider.setRange(0, self.SLIDER_STEPS)
+        self.slider.setToolTip("Zernike Y range (µm); moving it locks the range")
+        self.slider.valueChanged.connect(self.slider_moved)
+        col.addWidget(self.slider, 1, Qt.AlignHCenter)
+        self.chkLock = QCheckBox("🔒")
+        self.chkLock.setToolTip("Lock the Zernike Y range at ± the slider's value (H)")
+        self.chkLock.toggled.connect(self.lock_toggled)
+        col.addWidget(self.chkLock, 0, Qt.AlignHCenter)
+        self.auto_lim = 1.0
+        self.lock_value = 1.0
+        self._setting_slider = False
+        self.show_lim(self.auto_lim)
+        self.lock_widget = w
+        return w
+
+    def lim_to_slider(self, lim):
+        f = np.log(np.clip(lim, self.LIM_MIN, self.LIM_MAX)/self.LIM_MIN) / np.log(self.LIM_MAX/self.LIM_MIN)
+        return int(round(f*self.SLIDER_STEPS))
+
+    def slider_to_lim(self, v):
+        return self.LIM_MIN * (self.LIM_MAX/self.LIM_MIN)**(v/self.SLIDER_STEPS)
+
+    def show_lim(self, lim):
+        self._setting_slider = True
+        self.slider.setValue(self.lim_to_slider(lim))
+        self._setting_slider = False
+        self.lbl_lim.setText("±%.3g" % lim)
+
+    def slider_moved(self, v):
+        if self._setting_slider:
+            return
+        self.lock_value = self.slider_to_lim(v)
+        self.lbl_lim.setText("±%.3g" % self.lock_value)
+        self.chkLock.blockSignals(True) # Moving the slider locks at its value
+        self.chkLock.setChecked(True)
+        self.chkLock.blockSignals(False)
+        self.apply_ylim()
+
+    def lock_toggled(self, locked):
+        if locked:
+            # Freeze what is on screen now (the autoscaled range, made symmetric)
+            ymin, ymax = self.viewRange()[1]
+            self.lock_value = float(np.clip(max(abs(ymin), abs(ymax)), self.LIM_MIN, self.LIM_MAX))
+            self.show_lim(self.lock_value)
+        self.apply_ylim()
+
+    def apply_ylim(self, auto_lim=None):
+        """Call after drawing the bars; auto_lim = largest |bar| drawn."""
+        self.make_lock_widget()
+        if auto_lim is not None and np.isfinite(auto_lim):
+            self.auto_lim = auto_lim
+        if self.chkLock.isChecked():
+            self.enableAutoRange(axis='y', enable=False)
+            self.setYRange(-self.lock_value, self.lock_value, padding=0)
         else:
-            self.ylim_manual = None # Toggle
-        return
+            self.enableAutoRange(axis='y', enable=True)
+            self.show_lim(self.auto_lim)
 
 import matplotlib
 matplotlib.use('Qt5Agg') # TODO: Better/more central place for ?
@@ -346,6 +416,7 @@ class WavefrontMap(QWidget):
     """Wavefront over the pupil, rebuilt from the measured Zernikes (OSA, microns).
     Drawn as seen on the spots image: x to the right, y up."""
     NPIX = 81 # Grid across the pupil
+    LIM_MIN, LIM_MAX, SLIDER_STEPS = 0.01, 10.0, 300 # Colour lock range (microns), log slider
 
     def __init__(self, ui_parent, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -394,6 +465,27 @@ class WavefrontMap(QWidget):
         self.glw.addItem(self.colorbar)
         layout.addWidget(self.glw, 1)
 
+        # Colour range lock: unlocked, the scale follows the data (±max) and the slider just shows
+        # it; locked (tick, or move the slider), the scale stays at the slider's ±value
+        row2 = QHBoxLayout()
+        self.chkLock = QCheckBox("🔒 Lock ±")
+        self.chkLock.setToolTip("Keep the colour scale fixed (set it with the slider)")
+        self.chkLock.toggled.connect(self.lock_toggled)
+        row2.addWidget(self.chkLock)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(0, self.SLIDER_STEPS) # Log scale, LIM_MIN..LIM_MAX
+        self.slider.setToolTip("Colour scale limit (µm); moving it locks the scale")
+        self.slider.valueChanged.connect(self.slider_moved)
+        row2.addWidget(self.slider, 1)
+        self.lbl_lim = QLabel()
+        self.lbl_lim.setMinimumWidth(QtGui.QFontMetrics(self.lbl_lim.font()).width("± 10.00 µm "))
+        row2.addWidget(self.lbl_lim)
+        layout.addLayout(row2)
+        self.auto_lim = 1.0
+        self.lock_value = 1.0
+        self._setting_slider = False
+        self.show_lim(self.auto_lim)
+
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.zernikes = None
 
@@ -404,6 +496,39 @@ class WavefrontMap(QWidget):
 
     def sizeHint(self):
         return QtCore.QSize(300, 300)
+
+    def lim_to_slider(self, lim):
+        f = np.log(np.clip(lim, self.LIM_MIN, self.LIM_MAX)/self.LIM_MIN) / np.log(self.LIM_MAX/self.LIM_MIN)
+        return int(round(f*self.SLIDER_STEPS))
+
+    def slider_to_lim(self, v):
+        return self.LIM_MIN * (self.LIM_MAX/self.LIM_MIN)**(v/self.SLIDER_STEPS)
+
+    def locked_lim(self):
+        return self.lock_value
+
+    def show_lim(self, lim):
+        """Put lim on the slider and label without it counting as a user move."""
+        self._setting_slider = True
+        self.slider.setValue(self.lim_to_slider(lim))
+        self._setting_slider = False
+        self.lbl_lim.setText("± %.2f µm" % lim)
+
+    def slider_moved(self, v):
+        if self._setting_slider:
+            return
+        self.lock_value = self.slider_to_lim(v)
+        self.lbl_lim.setText("± %.2f µm" % self.lock_value)
+        self.chkLock.blockSignals(True) # Moving the slider locks at the slider's value
+        self.chkLock.setChecked(True)
+        self.chkLock.blockSignals(False)
+        self.redraw()
+
+    def lock_toggled(self, locked):
+        if locked:
+            self.lock_value = self.auto_lim # Freeze the current scale exactly
+            self.show_lim(self.lock_value)
+        self.redraw()
 
     def set_zernikes(self, zernikes):
         if zernikes is None or len(zernikes) == 0:
@@ -426,7 +551,12 @@ class WavefrontMap(QWidget):
         w[~self.inside] = np.nan
         rms = np.sqrt(np.mean(vals**2))
         pv = np.max(vals) - np.min(vals)
-        lim = max(np.max(np.abs(vals)), 1e-3)
+        self.auto_lim = max(np.max(np.abs(vals)), 1e-3)
+        if self.chkLock.isChecked():
+            lim = self.locked_lim()
+        else:
+            lim = self.auto_lim
+            self.show_lim(lim)
         # Grid row 0 is the top; ImageItem (col-major) wants [x, y] with y going up
         self.image.setImage(w[::-1, :].T, autoLevels=False)
         self.colorbar.setLevels((-lim, lim))
@@ -473,6 +603,78 @@ class ConditionPlot(QWidget):
         self.modes_line.setValue(modes)
         cond = ratio[min(modes, len(s)) - 1]
         self.label.setText("Condition #: %.1f with %d of %d modes" % (cond, modes, len(s)))
+
+
+class RMSHistory(QWidget):
+    """Wavefront RMS over time (microns): RMS from OSA j=3 (tilt excluded) and higher-order
+    RMS from j=6. One point per new set of Zernikes; x is seconds before now."""
+    MAX_POINTS = 50000 # ~2.7 h at 5 updates/s
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        import collections, time
+        self._time = time
+        self.t = collections.deque(maxlen=self.MAX_POINTS)
+        self.rms = collections.deque(maxlen=self.MAX_POINTS)
+        self.horms = collections.deque(maxlen=self.MAX_POINTS)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        row = QHBoxLayout()
+        self.label = QLabel("RMS (µm)")
+        row.addWidget(self.label, 1)
+        row.addWidget(QLabel("Last"))
+        self.spin_window = QSpinBox()
+        self.spin_window.setRange(5, 7200)
+        self.spin_window.setValue(60)
+        self.spin_window.setSuffix(" s")
+        self.spin_window.valueChanged.connect(self.redraw)
+        row.addWidget(self.spin_window)
+        btn = QPushButton("Clear")
+        btn.clicked.connect(self.clear)
+        row.addWidget(btn)
+        layout.addLayout(row)
+
+        self.plot = pg.PlotWidget()
+        self.plot.setBackground(None)
+        self.plot.showGrid(x=True, y=True, alpha=0.3)
+        self.plot.setLabel('bottom', 'Seconds ago')
+        self.plot.setLabel('left', 'µm')
+        self.plot.addLegend(offset=(5, 5))
+        self.curve_rms = self.plot.plot([], [], pen=pg.mkPen((40, 90, 200), width=1.5), name="RMS")
+        self.curve_horms = self.plot.plot([], [], pen=pg.mkPen((220, 120, 20), width=1.5), name="HO RMS")
+        layout.addWidget(self.plot, 1)
+
+    def sizeHint(self):
+        return QtCore.QSize(300, 220)
+
+    def add(self, rms, horms):
+        if not (np.isfinite(rms) and np.isfinite(horms)):
+            return
+        self.t.append(self._time.monotonic())
+        self.rms.append(rms)
+        self.horms.append(horms)
+        if self.isVisible():
+            self.redraw()
+
+    def clear(self):
+        self.t.clear(); self.rms.clear(); self.horms.clear()
+        self.redraw()
+
+    def redraw(self):
+        window = self.spin_window.value()
+        if len(self.t) == 0:
+            self.curve_rms.setData([], []); self.curve_horms.setData([], [])
+            self.label.setText("RMS (µm)")
+            return
+        t = np.fromiter(self.t, float)
+        keep = t >= t[-1] - window
+        x = t[keep] - self._time.monotonic()
+        self.curve_rms.setData(x, np.fromiter(self.rms, float)[keep])
+        self.curve_horms.setData(x, np.fromiter(self.horms, float)[keep])
+        self.plot.setXRange(-window, 0, padding=0.01)
+        self.label.setText("RMS %.3f µm, HO RMS %.3f µm" % (self.rms[-1], self.horms[-1]))
 
 
 class MplCanvas(FigureCanvasQTAgg):

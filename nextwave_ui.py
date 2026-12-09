@@ -339,6 +339,9 @@ class NextWaveMainWindow(QMainWindow):
 
     painter = QPainter()
     painter.begin(pixmap)
+    # Antialiased, at true (fractional) positions: boxes are ~18.45 px apart, so without this
+    # each line snaps to a whole pixel and the outlines show a repeating alias pattern
+    painter.setRenderHint(QPainter.Antialiasing)
 
     if self.draw_arrows:
         #conicalGradient gradient;
@@ -369,26 +372,26 @@ class NextWaveMainWindow(QMainWindow):
         painter.setPen(pen)
         BOX_BORDER=2
         box_size_pixel = self.engine.box_size_pixel
-        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel//2+BOX_BORDER, # top
-                       self.engine.box_y[n]-box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_x[n]+box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_y[n]-box_size_pixel//2+BOX_BORDER) for n in np.arange(self.engine.box_x.shape[0])]
+        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel/2+BOX_BORDER, # top
+                       self.engine.box_y[n]-box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_x[n]+box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_y[n]-box_size_pixel/2+BOX_BORDER) for n in np.arange(self.engine.box_x.shape[0])]
 
         painter.drawLines(boxes1)
-        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel//2+BOX_BORDER, # bottom
-                       self.engine.box_y[n]+box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_x[n]+box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_y[n]+box_size_pixel//2-BOX_BORDER) for n in np.arange(self.engine.box_x.shape[0])]
+        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel/2+BOX_BORDER, # bottom
+                       self.engine.box_y[n]+box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_x[n]+box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_y[n]+box_size_pixel/2-BOX_BORDER) for n in np.arange(self.engine.box_x.shape[0])]
         painter.drawLines(boxes1)
-        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel//2+BOX_BORDER, # left
-                       self.engine.box_y[n]-box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_x[n]-box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_y[n]+box_size_pixel//2-BOX_BORDER) for n in np.arange(self.engine.box_x.shape[0])]
+        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel/2+BOX_BORDER, # left
+                       self.engine.box_y[n]-box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_x[n]-box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_y[n]+box_size_pixel/2-BOX_BORDER) for n in np.arange(self.engine.box_x.shape[0])]
         painter.drawLines(boxes1)
-        boxes1=[QLineF(self.engine.box_x[n]+box_size_pixel//2-BOX_BORDER, # right
-                       self.engine.box_y[n]-box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_x[n]+box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_y[n]+box_size_pixel//2-BOX_BORDER) for n in np.arange(self.engine.box_x.shape[0])]
+        boxes1=[QLineF(self.engine.box_x[n]+box_size_pixel/2-BOX_BORDER, # right
+                       self.engine.box_y[n]-box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_x[n]+box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_y[n]+box_size_pixel/2-BOX_BORDER) for n in np.arange(self.engine.box_x.shape[0])]
         painter.drawLines(boxes1)
 
         idx_bads=np.where(np.any(
@@ -397,15 +400,15 @@ class NextWaveMainWindow(QMainWindow):
         pen = QPen(Qt.red, 1.00, Qt.SolidLine)
         painter.setPen(pen)
         #print( idx_bads, end='')        
-        bad_boxes=[QLineF(self.engine.box_x[n]-box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_y[n]-box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_x[n]+box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_y[n]+box_size_pixel//2-BOX_BORDER) for n in idx_bads]
+        bad_boxes=[QLineF(self.engine.box_x[n]-box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_y[n]-box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_x[n]+box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_y[n]+box_size_pixel/2-BOX_BORDER) for n in idx_bads]
         painter.drawLines(bad_boxes)
-        bad_boxes=[QLineF(self.engine.box_x[n]-box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_y[n]+box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_x[n]+box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_y[n]-box_size_pixel//2-BOX_BORDER) for n in idx_bads]
+        bad_boxes=[QLineF(self.engine.box_x[n]-box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_y[n]+box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_x[n]+box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_y[n]-box_size_pixel/2-BOX_BORDER) for n in idx_bads]
         painter.drawLines(bad_boxes)
 
     if self.box_info>=0 and self.engine.num_boxes>0:
@@ -414,25 +417,25 @@ class NextWaveMainWindow(QMainWindow):
         BOX_BORDER=2
         box_size_pixel = self.engine.box_size_pixel
         # Do as a list comprehension just for consistency with above
-        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel//2+BOX_BORDER, # top
-                       self.engine.box_y[n]-box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_x[n]+box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_y[n]-box_size_pixel//2+BOX_BORDER) for n in [self.box_info] ]
+        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel/2+BOX_BORDER, # top
+                       self.engine.box_y[n]-box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_x[n]+box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_y[n]-box_size_pixel/2+BOX_BORDER) for n in [self.box_info] ]
         painter.drawLines(boxes1)
-        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_y[n]+box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_x[n]+box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_y[n]+box_size_pixel//2-BOX_BORDER) for n in [self.box_info] ]
+        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_y[n]+box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_x[n]+box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_y[n]+box_size_pixel/2-BOX_BORDER) for n in [self.box_info] ]
         painter.drawLines(boxes1)
-        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_y[n]-box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_x[n]-box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_y[n]+box_size_pixel//2-BOX_BORDER) for n in [self.box_info] ]
+        boxes1=[QLineF(self.engine.box_x[n]-box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_y[n]-box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_x[n]-box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_y[n]+box_size_pixel/2-BOX_BORDER) for n in [self.box_info] ]
         painter.drawLines(boxes1)
-        boxes1=[QLineF(self.engine.box_x[n]+box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_y[n]-box_size_pixel//2+BOX_BORDER,
-                       self.engine.box_x[n]+box_size_pixel//2-BOX_BORDER,
-                       self.engine.box_y[n]+box_size_pixel//2-BOX_BORDER) for n in [self.box_info] ]
+        boxes1=[QLineF(self.engine.box_x[n]+box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_y[n]-box_size_pixel/2+BOX_BORDER,
+                       self.engine.box_x[n]+box_size_pixel/2-BOX_BORDER,
+                       self.engine.box_y[n]+box_size_pixel/2-BOX_BORDER) for n in [self.box_info] ]
         painter.drawLines(boxes1)
 
     # Centroids:
@@ -569,6 +572,10 @@ class NextWaveMainWindow(QMainWindow):
 
     if not self.engine.zernikes is None:
         rms,rms5p,cylinder,sphere,axis=calc_rms(self.engine.zernikes, self.engine.pupil_radius_mm)
+        # RMS history: one point per new set of Zernikes (not per refresh, so idle stays idle)
+        if not np.array_equal(self.engine.zernikes, getattr(self, "_rms_last_zernikes", None), equal_nan=True):
+            self._rms_last_zernikes = np.array(self.engine.zernikes, copy=True)
+            self.rms_history.add(rms, rms5p)
         left_chars=15
         str_stats=f"{'RMS':<15}= {rms:3.4f}\n"
         str_stats+=f"{'HORMS':<15}= {rms5p:3.2f}\n"
@@ -657,6 +664,8 @@ class NextWaveMainWindow(QMainWindow):
         zterms1=np.arange(first_term,first_term+nterms)
         xr=zterms1
         bgx = pg.BarGraphItem(x=zterms1+1, height=self.engine.zernikes[zterms1], width=1.0, brush=colrx)
+        bar_max = np.nanmax(np.abs(np.append(self.engine.zernikes[zterms1], 0)))
+        bars_max = bar_max if norder == 0 else max(bars_max, bar_max)
         first_term += nterms #=first_termzterms1[-1]+1
         nterms += 1
         self.bar_plot.addItem(bgx)
@@ -690,6 +699,7 @@ class NextWaveMainWindow(QMainWindow):
 
     #self.bar_plot.addItem(bg3)
     self.bar_plot.showGrid(x=False,y=True)
+    self.bar_plot.apply_ylim(bars_max)
 
  def update_ui_dm(self):
      
@@ -1142,7 +1152,10 @@ class NextWaveMainWindow(QMainWindow):
     if self.show_profiles and self.profile_xy is not None and self.spot_raw is not None:
         pixmap = pixmap.copy()
         self.draw_profiles(pixmap)
-    pixmap = pixmap.scaled(self.scales[self.scale_num], self.scales[self.scale_num], Qt.KeepAspectRatio)
+    # Smooth (bilinear) zoom: nearest-neighbour dropped whole rows/columns, so thin lines
+    # vanished or doubled in a pattern every few boxes
+    pixmap = pixmap.scaled(self.scales[self.scale_num], self.scales[self.scale_num], Qt.KeepAspectRatio,
+                           Qt.SmoothTransformation)
     self.pixmap_label.setPixmap(pixmap)
 
  def draw_profiles(self, pixmap):
@@ -1155,6 +1168,7 @@ class NextWaveMainWindow(QMainWindow):
     y = min(max(int(y), 0), h-1)
     amp = 0.15 * min(w, h) / 255.0 # Full scale (255) = 15% of the image
     painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
     painter.setPen(QPen(Qt.red, 2))
     row = raw[y, :].astype(float)
     col = raw[:, x].astype(float)
