@@ -81,6 +81,7 @@ class NextwaveEngine():
         self.aogain = 1.0
         self.aobleed = 0.0
         self.aorate = 1.0
+        self.extent = 5
         self.dmfill = 1.0
         self.omits = np.zeros( 0, dtype='uint8' ) # Need to do early
         
@@ -733,6 +734,11 @@ class NextwaveEngine():
     def aogain_set(self,val):
         self.aogain = val
         self.aogain_do();
+
+    def extent_set(self,val):
+        # Centroiding sub-mask half-width (pixels) around each box's brightest pixel
+        self.extent = int(val)
+        self.ui.sockets.centroiding.send(b"X%d\x00"%(self.extent) )
 
     def aorate_do(self):
         self.ui.sockets.centroiding.send(b"D%d\x00"%(self.aorate) )

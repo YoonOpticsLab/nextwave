@@ -53,6 +53,9 @@ float fMetricThreshold=0.5;
 float fBleed=0.0;
 
 int nDelay=1;
+// Sub-mask half-width around the brightest pixel in each box: (extent*2+1) on a side.
+// Set by the UI ("X<n>"); was the EXTENT #define.
+int nExtent=5;
 double f_tiptilt_x=0;
 double f_tiptilt_y=0;
 
@@ -148,6 +151,7 @@ double pixel_um;
 double box_size_float;
 double focal_length_um;
 int box_size;
+uint8_t bBoxesReceived=0; // rcv_boxes has built the buffers (and sub-mask) once
 
 double pupil_radius_pixels;
 double pupil_radius_um;
@@ -202,8 +206,30 @@ void init_buffers(int width, int height, int box_size, int nboxes) {
 	};
 }
 
-#define EXTENT 5
-// Submask will comprise up to (extent*2+1) on each side  ( -EXTENT to middle pixel to +EXTENT )
+// Submask will comprise up to (nExtent*2+1) on each side  ( -nExtent to middle pixel to +nExtent )
+void build_submask(void) {
+	for (int ibox=0; ibox<box_size*box_size; ibox++) {
+		int x_within = ibox / box_size ;
+		int y_within = ibox % box_size;
+		for (int y=0; y<box_size; y++)  {
+			for (int x=0; x<box_size; x++) {
+				int maskval=1;
+				if ((x-x_within) > nExtent)
+					maskval=0;
+				if ((x_within-x) > nExtent)
+					maskval=0;
+				if ((y_within-y) > nExtent)
+					maskval=0;
+				if ((y-y_within) > nExtent)
+					maskval=0;
+				nbuffer[ibox*box_size*box_size+x*box_size+y]=maskval;
+			}
+		}
+	}
+ 	gaf->submask = af::array(box_size*box_size, box_size*box_size, nbuffer );
+ 	gaf->submask = af::reorder(gaf->submask, 1, 0);
+ 	//gaf->submask = af::transpose(gaf->submask);
+}
 
 void rcv_boxes(int width) {
 
@@ -260,29 +286,10 @@ void rcv_boxes(int width) {
 	}
 	gaf->seq1 = af::array(box_size*box_size, num_boxes, nbuffer );
 
-	for (int ibox=0; ibox<box_size*box_size; ibox++) {
-		int x_within = ibox / box_size ;
-		int y_within = ibox % box_size;
-		for (int y=0; y<box_size; y++)  {
-			for (int x=0; x<box_size; x++) {
-				int maskval=1;
-				if ((x-x_within) > EXTENT)
-					maskval=0;
-				if ((x_within-x) > EXTENT)
-					maskval=0;
-				if ((y_within-y) > EXTENT)
-					maskval=0;
-				if ((y-y_within) > EXTENT)
-					maskval=0;
-				nbuffer[ibox*box_size*box_size+x*box_size+y]=maskval;
-			}
-		}
-	}
- 	gaf->submask = af::array(box_size*box_size, box_size*box_size, nbuffer );
- 	gaf->submask = af::reorder(gaf->submask, 1, 0);
- 	//gaf->submask = af::transpose(gaf->submask);
+	build_submask();
+	bBoxesReceived=1;
 
-  spdlog::info("boxes: #={} size={} pupil={}", num_boxes, box_size, pupil_radius_pixels );
+  spdlog::info("boxes: #={} size={} pupil={} extent={}", num_boxes, box_size, pupil_radius_pixels, nExtent );
   //spdlog::info("x0={} y0={}", x_ref0, y_ref0 );
 
 #if VERBOSE
@@ -496,7 +503,7 @@ int find_centroids_af(unsigned char *buffer, int width, int height) {
   //af::array valids = !af::isNaN (gaf->sums_x) && !af::isInf (gaf->sums_x) &&
   af::array valids2;
 
-  af::array minimum_thresh = gaf->sums / ((EXTENT*2+1) * (EXTENT*2+1)); // Mean sub-box sub also has a minimum of 0.04 (
+  af::array minimum_thresh = gaf->sums / ((nExtent*2+1) * (nExtent*2+1)); // Mean sub-box sub also has a minimum of 0.04 (
   af::array valids;
   if (bUseMetric)
 	valids = (metrics >= fMetricThreshold) && (minimum_thresh>0.04) && !af::isNaN (gaf->sums_x) && !af::isInf (gaf->sums_x); 
@@ -765,6 +772,17 @@ void process_ui_commands(void) {
       fGain=atof(msg+1);
       spdlog::info("G={}",fGain);
       break;
+    case 'X': {
+      int extent=atoi(msg+1);
+      if (extent < 0) extent = 0;
+      if (extent != nExtent) {
+        nExtent = extent;
+        if (bBoxesReceived)
+          build_submask(); // Otherwise rcv_boxes builds it
+      }
+      spdlog::info("Extent={} (sub-mask {}x{} px)", nExtent, nExtent*2+1, nExtent*2+1);
+      break;
+    }
     case 'D':
       nDelay=atoi(msg+1);
       spdlog::info("D={}",nDelay);

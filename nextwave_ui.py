@@ -872,6 +872,9 @@ class NextWaveMainWindow(QMainWindow):
  def slider_aogain_changed(self):
     self.engine.aogain_set( self.slider_aogain.value()/100.0 )
 
+ def spin_extent_changed(self):
+    self.engine.extent_set( self.spin_extent.value() )
+
  def slider_aorate_changed(self):
     self.engine.aorate_set( self.slider_aorate.value() )
     
@@ -1342,6 +1345,7 @@ def main():
   win.slider_defocus.setValue(1000)
   win.remember_widget(win.slider_aogain, "ao_gain", win.slider_aogain_changed, 50)
   win.remember_widget(win.slider_aorate, "ao_delay", win.slider_aorate_changed)
+  win.remember_widget(win.spin_extent, "centroid_extent", win.spin_extent_changed, 5)
   win.remember_widget(win.slider_metric, "metric_threshold", win.slider_metric_changed, 200)
   win.remember_widget(win.chkActivateMetric, "metric_active", win.activate_metric)
   win.remember_widget(win.chkKeyboard, "keyboard_enabled", win.do_keyboard_enable, True)

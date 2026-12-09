@@ -1,6 +1,6 @@
 from PyQt5.QtWidgets import (QWidget, QLabel, QScrollArea, QVBoxLayout, QHBoxLayout,
                              QGridLayout, QGroupBox, QTabWidget, QPushButton, QCheckBox,
-                             QLineEdit, QDoubleSpinBox, QSlider, QTextEdit, QShortcut)
+                             QLineEdit, QDoubleSpinBox, QSpinBox, QSlider, QTextEdit, QShortcut)
 from PyQt5.QtGui import QPixmap, QImage, QFont, QKeySequence
 from PyQt5.QtCore import Qt
 import PyQt5.QtGui as QtGui
@@ -402,7 +402,16 @@ def createUI(self):
     layout1.addWidget(self.chkRemoveTipTilt, y_curr,3)
     y_curr += 1
 
-    ### Modal edges
+    ### Centroid extent / modal edges
+    self.label_extent = QLabel("Centroid extent (px):")
+    self.label_extent.setToolTip("Centroid uses (2*extent+1) x (2*extent+1) pixels around the brightest pixel in each box")
+    layout1.addWidget(self.label_extent, y_curr,0)
+    self.spin_extent = QSpinBox()
+    self.spin_extent.setMinimum(0)
+    self.spin_extent.setMaximum(50)
+    self.spin_extent.setValue(5)
+    self.spin_extent.valueChanged.connect(self.spin_extent_changed)
+    layout1.addWidget(self.spin_extent, y_curr,1)
     self.chkModalEdges = QCheckBox("Modal edges")
     self.chkModalEdges.setChecked(False)
     self.chkModalEdges.stateChanged.connect(self.do_modal_edges)
