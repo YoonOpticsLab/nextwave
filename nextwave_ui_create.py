@@ -1,8 +1,9 @@
 from PyQt5.QtWidgets import (QWidget, QLabel, QScrollArea, QVBoxLayout, QHBoxLayout,
                              QGridLayout, QGroupBox, QTabWidget, QPushButton, QCheckBox,
-                             QLineEdit, QDoubleSpinBox, QSpinBox, QSlider, QTextEdit, QShortcut)
+                             QLineEdit, QDoubleSpinBox, QSpinBox, QSlider, QTextEdit, QShortcut, QApplication)
 from PyQt5.QtGui import QPixmap, QImage, QFont, QKeySequence
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QByteArray
+from PyQt5.QtWidgets import QDockWidget
 import PyQt5.QtGui as QtGui
 
 from PyQt5.QtCore import QTimer
@@ -11,7 +12,21 @@ import numpy as np
 
 from pyqtgraph.parametertree import ParameterTree
 
-from nextwave_widgets import ActuatorPlot, MyBarWidget, WavefrontMap
+from nextwave_widgets import ActuatorPlot, MyBarWidget, WavefrontMap, ConditionPlot
+
+# Spot image display toggles: (attribute, checkbox text, keyboard key, tooltip)
+DISPLAY_TOGGLES = [
+    ("draw_boxes",     "Boxes",      "B", "Search boxes (red X: box with no valid spot)"),
+    ("draw_centroids", "Centroids",  "C", "Measured spot centres"),
+    ("draw_arrows",    "Arrows",     "A", "Arrows from reference to centroid (length set in Settings)"),
+    ("draw_refs",      "References", "R", "Reference positions"),
+    ("draw_crosshair", "Center",  "X", "Pupil center"),
+    ("draw_pupil",     "Pupil",      "P", "Pupil edge"),
+    ("draw_predicted", "Predicted",  "E", "Offline: predicted spot positions"),
+    ("show_profiles",  "Line profiles", "", "Intensity along the row and column under the cursor"),
+]
+
+DOCK_STATE_VERSION = 1 # Bump if the docks change, so an old saved layout is ignored
 
 QIMAGE_HEIGHT = 1024
 QIMAGE_WIDTH = 1024
@@ -50,12 +65,30 @@ def createUI(self):
     #pixmap = pixmap.scaled(SPOTS_WIDTH_WIN,SPOTS_HEIGHT_WIN, Qt.KeepAspectRatio)
     pixmap_label.setPixmap(pixmap)
     pixmap_label.mousePressEvent = self.button_clicked
+    # Line profiles under the cursor ("Line profiles" checkbox)
+    pixmap_label.setMouseTracking(True)
+    pixmap_label.mouseMoveEvent = self.spot_mouse_moved
+    pixmap_label.leaveEvent = self.spot_mouse_left
 
     #Scroll Area Properties
     self.scroll_central.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
     self.scroll_central.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
     self.scroll_central.setWidgetResizable(True)
     self.scroll_central.setWidget(self.pixmap_label)
+
+    # Display bar above the spot image: what to draw on it (keyboard keys in brackets)
+    row_display = QHBoxLayout()
+    row_display.setContentsMargins(0, 0, 0, 0)
+    self.display_checks = {}
+    for attr, title, key, tip in DISPLAY_TOGGLES:
+        chk = QCheckBox("%s (%s)" % (title, key) if key else title)
+        chk.setToolTip(tip)
+        chk.setChecked(bool(getattr(self, attr)))
+        chk.toggled.connect(lambda checked, a=attr: self.set_display(a, checked))
+        row_display.addWidget(chk)
+        self.display_checks[attr] = chk
+    row_display.addStretch(1)
+    layout.addLayout(row_display)
     layout.addWidget(self.scroll_central,15)
 
     self.bar_plot = MyBarWidget()
@@ -63,19 +96,12 @@ def createUI(self):
     layout.addWidget(self.bar_plot,5)
     self.widget_centrals.setLayout(layout)
 
-    self.widget_displays = QWidget()
-    layout=QVBoxLayout(self.widget_displays)
-    layout.addWidget(QGroupBox('Pupil'), 1)
-    #layout.addWidget(QGroupBox('DM'))
+    # Display panels: each goes in its own dock (see the end of createUI)
     self.actuator_plot = ActuatorPlot(self)
     self.actuator_plot.resize(200,200)
-    #layout.addWidget(QGroupBox('Wavefront'))
-    #layout.addWidget(QGroupBox('PSF'))
-    #self.ap = pg.plot()
-    #self.ap.addItem( self.actuator_plot )
-    layout.addWidget(self.actuator_plot, 3)
     self.wavefront_map = WavefrontMap(self)
-    layout.addWidget(self.wavefront_map, 3)
+    if not hasattr(self, "condition_plot"):
+        self.condition_plot = ConditionPlot()
 
     self.widget_controls = QWidget()
     layout=QVBoxLayout()
@@ -570,21 +596,45 @@ def createUI(self):
     self.param_tree_offline = ParameterTree()
     self.param_tree_offline.setParameters(self.p_offline, showTop=False)
 
-    # Main Widget
-    self.widget_main = QWidget()
-    layoutCentral = QHBoxLayout()
-    layoutCentral.addWidget(self.widget_centrals, stretch=3)
-    layoutCentral.addWidget(self.widget_displays, stretch=2)
-    layoutCentral.addWidget(self.widget_controls, stretch=1)
-    self.widget_main.setLayout(layoutCentral)
+    # Main area: spots image + Zernike bars (fixed). Everything else is a dock that can be
+    # moved, stacked as tabs, floated (double-click the title to put it back) or closed
+    # (View menu brings it back). The arrangement is remembered in ui_state.json.
+    self.setCentralWidget(self.widget_centrals)
+    self.setDockNestingEnabled(True)
 
-    self.setCentralWidget(self.widget_main)
+    def make_dock(title, name, widget):
+        dock = QDockWidget(title, self)
+        dock.setObjectName(name) # saveState/restoreState match docks by this
+        dock.setWidget(widget)
+        dock.setAllowedAreas(Qt.AllDockWidgetAreas)
+        return dock
+
+    self.dock_dm = make_dock("DM", "dock_dm", self.actuator_plot)
+    self.dock_wavefront = make_dock("Wavefront", "dock_wavefront", self.wavefront_map)
+    self.dock_condition = make_dock("Condition #", "dock_condition", self.condition_plot)
+    self.dock_controls = make_dock("Controls", "dock_controls", self.widget_controls)
+    self.docks = [self.dock_dm, self.dock_wavefront, self.dock_condition, self.dock_controls]
+
+    # Default: a display column (DM / wavefront / condition) then the controls, on the right
+    self.addDockWidget(Qt.RightDockWidgetArea, self.dock_dm)
+    self.splitDockWidget(self.dock_dm, self.dock_controls, Qt.Horizontal)
+    self.splitDockWidget(self.dock_dm, self.dock_wavefront, Qt.Vertical)
+    self.splitDockWidget(self.dock_wavefront, self.dock_condition, Qt.Vertical)
+    self.resizeDocks([self.dock_dm, self.dock_controls], [450, 640], Qt.Horizontal)
+    self.resizeDocks([self.dock_dm, self.dock_wavefront, self.dock_condition], [380, 380, 220], Qt.Vertical)
+    self.default_dock_state = self.saveState(DOCK_STATE_VERSION)
 
     menu=self.menuBar().addMenu('&File')
     menu.addAction('&Export Centroids + Zernikes', self.export)
     menu.addAction('Export All &Zernikes', self.export_all)
     menu.addAction('Run &Calibration', self.do_calibration)
     menu.addAction('e&Xit', self.close)
+
+    menu_view = self.menuBar().addMenu('&View')
+    for dock in self.docks:
+        menu_view.addAction(dock.toggleViewAction()) # Show/hide, with a check mark
+    menu_view.addSeparator()
+    menu_view.addAction('&Reset panel layout', self.reset_dock_layout)
 
     pixmap_label.setFocus()
     # Kept in a list so the "Keyboard commands" checkbox can enable/disable them
@@ -600,6 +650,15 @@ def createUI(self):
         shortcut.activated.connect(func)
         self.shortcuts.append(shortcut)
 
-    self.setGeometry(2,2,MAIN_WIDTH_WIN,MAIN_HEIGHT_WIN)
     self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint)
+    # Fit the whole window, title bar included, inside the screen's work area (not under the taskbar).
+    # setGeometry() places the inside of the window, which put the title bar above the screen.
+    avail = QApplication.primaryScreen().availableGeometry()
+    FRAME_W, FRAME_H = 16, 40 # Room for the border and title bar (exact sizes are only known once shown)
+    self.resize(min(MAIN_WIDTH_WIN, avail.width()-FRAME_W), min(MAIN_HEIGHT_WIN, avail.height()-FRAME_H))
+    self.move(avail.topLeft()) # move() places the frame, so the title bar is on screen
+
+    saved = self.ui_state.get("dock_layout") if hasattr(self, "ui_state") else None
+    if saved:
+        self.restoreState(QByteArray.fromBase64(saved.encode()), DOCK_STATE_VERSION)
     self.show()

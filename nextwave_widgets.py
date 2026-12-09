@@ -230,6 +230,12 @@ class ActuatorPlot(QLabel):
 
         self.act_colors = [actuator_color(nwhich) for nwhich in np.arange(256)]
 
+        # The pixmap is redrawn at the label's size. Without this, the label's minimum size
+        # follows the last pixmap, so the window can grow but never shrink again.
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.setMinimumSize(100, 100)
+        self.setAlignment(Qt.AlignCenter)
+
     def set_colors(self,widg):
         #https://het.as.utexas.edu/HET/Software/html/qimage.html#image-transformations
         #https://stackoverflow.com/questions/35382088/qimage-custom-indexed-colors-using-setcolortable
@@ -427,6 +433,48 @@ class WavefrontMap(QWidget):
         self.label.setText("Wavefront (µm): RMS %.3f, P-V %.3f" % (rms, pv))
 
 
+class ConditionPlot(QWidget):
+    """Singular values of the influence matrix as s[0]/s (condition number by mode count),
+    with the number of modes in use marked. Redrawn when the matrix is rebuilt."""
+    FIRST_MODE_SHOWN = 21 # Modes 1-20 are always well conditioned: leave them out so the rest is readable
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        self.label = QLabel("Condition #: (rebuild the matrix)")
+        layout.addWidget(self.label)
+        self.plot = pg.PlotWidget()
+        self.plot.setBackground(None)
+        self.plot.setLogMode(x=False, y=True)
+        self.plot.setLabel('bottom', 'Modes')
+        self.plot.setLabel('left', 's₀/s')
+        self.plot.showGrid(x=True, y=True, alpha=0.3)
+        self.curve = self.plot.plot([], [], pen=pg.mkPen((40,90,200), width=1.5),
+                                    symbol='o', symbolSize=4, symbolBrush=(40,90,200), symbolPen=None)
+        self.modes_line = pg.InfiniteLine(angle=90, pen=pg.mkPen((220,40,40), width=1.5))
+        self.plot.addItem(self.modes_line)
+        layout.addWidget(self.plot, 1)
+
+    def sizeHint(self):
+        return QtCore.QSize(300, 220)
+
+    def set_singular_values(self, s, modes):
+        s = np.asarray(s, dtype=float)
+        s = s[s > 1e-10]
+        if len(s) == 0:
+            return
+        ratio = s[0] / s
+        modes_x = np.arange(len(s)) + 1
+        shown = modes_x >= self.FIRST_MODE_SHOWN
+        if not np.any(shown):
+            shown[:] = True
+        self.curve.setData(modes_x[shown], ratio[shown]) # Axes autoscale to what's shown
+        self.modes_line.setValue(modes)
+        cond = ratio[min(modes, len(s)) - 1]
+        self.label.setText("Condition #: %.1f with %d of %d modes" % (cond, modes, len(s)))
+
+
 class MplCanvas(FigureCanvasQTAgg):
 
     def __init__(self, parent=None, width=5, height=4, dpi=100):
@@ -434,11 +482,11 @@ class MplCanvas(FigureCanvasQTAgg):
         self.axes = fig.add_subplot(111)
         super(MplCanvas, self).__init__(fig)
 
-class OfflineDialog(QDialog):
+class ConditionDialog(QDialog):
     def __init__(self,parent):
         super().__init__(parent)
 
-        self.setWindowTitle("Low order aberrations across frames")
+        self.setWindowTitle("SVD Condition #")
 
         self.sc = MplCanvas(self, width=5, height=4, dpi=100)
         #self.sc.axes.plot([0,1,2,3,4], [10,1,20,3,40])

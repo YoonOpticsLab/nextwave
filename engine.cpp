@@ -380,6 +380,7 @@ int main(int argc, char** argv)
   // (started at the same time) may already have written its boxes by then.
   pShmemBoxes->num_boxes=0;
   pShmem1->log_index=0;
+  pShmem1->ui_heartbeat=0; // The UI adds 1 every 0.5 s; see UI_HEARTBEAT_TIMEOUT_S
 
   // Read config file with modules
   std::list<struct module> listModules;
@@ -442,7 +443,33 @@ int main(int argc, char** argv)
   boost::chrono::high_resolution_clock::time_point time_start = boost::chrono::high_resolution_clock::now();
 
   uint8_t last_mode_logged = 0xFE; // Not a real mode, so the first mode gets logged
+
+// UI heartbeat: the UI adds 1 to ui_heartbeat every 0.5 s. If it stops changing for this long,
+// the UI has crashed, been killed or frozen, so shut down normally (plugins close: the mirror
+// is zeroed and released, the camera freed) rather than run on, possibly in closed loop.
+// Only enforced once a heartbeat has been seen, so a UI without one still works.
+#define UI_HEARTBEAT_TIMEOUT_S 15
+  uint64_t heartbeat_last = pShmem1->ui_heartbeat;
+  bool heartbeat_seen = false;
+  auto heartbeat_time = std::chrono::steady_clock::now();
+
   while ( pShmem1->mode!=MODE_QUIT  ) {
+
+    {
+      uint64_t heartbeat_now = pShmem1->ui_heartbeat;
+      auto now = std::chrono::steady_clock::now();
+      if (heartbeat_now != heartbeat_last) {
+        if (!heartbeat_seen)
+          spdlog::info("UI heartbeat OK: the engine will stop if the UI stops for {} s", UI_HEARTBEAT_TIMEOUT_S);
+        heartbeat_seen = true;
+        heartbeat_last = heartbeat_now;
+        heartbeat_time = now;
+      } else if (heartbeat_seen && now - heartbeat_time > std::chrono::seconds(UI_HEARTBEAT_TIMEOUT_S)) {
+        spdlog::error("No UI heartbeat for {} s: the UI has stopped (crashed, killed or frozen). Shutting down.",
+                      UI_HEARTBEAT_TIMEOUT_S);
+        break;
+      }
+    }
 
     // Log every mode change from the UI (e.g. whether closed loop / AO is ever switched on)
     uint8_t mode_now = pShmem1->mode;

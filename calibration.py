@@ -7,14 +7,28 @@ import numpy as np
 from numpy.linalg import svd
 import tkinter as tk
 from multiprocessing import shared_memory
+import json
+import xml.etree.ElementTree as ET
 import extract_memory
+import nwpaths
+from nwpaths import config_path
+
+# Usage: calibration.py [config folder]   (default config\<computer name>, as run_nextwave.bat)
+if len(sys.argv) > 1:
+    nwpaths.set_config_dir(sys.argv[1])
+else:
+    nwpaths.set_config_dir(os.path.join("config", os.environ.get("COMPUTERNAME", "example")))
 
 # TODO: Move these into defauls/configs/editable box
 reps=3
 positions=[-0.2,0.2]
 
+SETTLE_FRAMES_DEFAULT=3 # Camera frames to wait after each poke before reading centroids
+FRAME_TIMEOUT_S=5.0     # Give up if the engine stops delivering frames
+MODE_AO=8               # memory_layout.h: closed loop
+
 # SHMEM Stuff. TODO: Put in standalone python class
-nptypes={'double':np.float64, 'uint16_t':np.uint16,'uint8_t':np.uint8}
+nptypes={'double':np.float64, 'uint16_t':np.uint16,'uint8_t':np.uint8,'uint64_t':np.uint64}
 def shmem_item(shmem1,layout,varname):
     item_info=layout[1][varname]
     data=np.frombuffer(shmem1, dtype=nptypes[item_info['type']],
@@ -71,10 +85,38 @@ def connect_shmem():
     return
 
 
+def wait_frames(nframes):
+    """Wait until the engine has finished nframes more frames (camera + centroiding + mirror)."""
+    start = int(mem0.item('total_frames'))
+    deadline = time.monotonic() + FRAME_TIMEOUT_S
+    while True:
+        now = int(mem0.item('total_frames'))
+        if now < start: # Engine restarted its count
+            start = 0
+        if now - start >= nframes:
+            return
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"No camera frames for {FRAME_TIMEOUT_S} s: is NextWave running?")
+        time.sleep(0.002)
+
+def get_settle_frames():
+    try:
+        n = int(settle_var.get())
+    except ValueError:
+        n = SETTLE_FRAMES_DEFAULT
+    return max(1, n)
+
 def do_cal():
     global infl_mat
-    
+
+    if int(mem0.item('mode')) & MODE_AO:
+        s="Open the loop first (closed loop overwrites the pokes)"
+        print(s); label1.config(text=s)
+        return
+
     remove_tiptilt = check_var.get()
+    settle_frames = get_settle_frames()
+    print(f"Settling {settle_frames} frames after each poke")
 
     num_boxes=mem_boxes.item('num_boxes')
     num_mirs=mem_boxes.item('nActuators')
@@ -90,7 +132,7 @@ def do_cal():
                 mirs *= 0
                 mirs[nmirror] = pos1
                 mem_boxes.write("mirror_voltages",mirs)
-                time.sleep(0.1)
+                wait_frames(settle_frames)
 
                 displ_x = mem_boxes.item('centroid_x')[0:num_boxes].copy() - reference_x
                 displ_y = mem_boxes.item('centroid_y')[0:num_boxes].copy() - reference_y
@@ -101,6 +143,8 @@ def do_cal():
 
                 print(f"{nmirror}", end=" ", flush=True)
                 
+    mem_boxes.write("mirror_voltages",mirs*0) # Leave the mirror flat
+
     # THIS IS THE RECAL SEQUENCE STEP #2 (Average and write)
 
     # Average the 3 repeats, separate the two positions/directions
@@ -136,6 +180,8 @@ def do_cal():
         grid2 = np.reshape( grid2, (infx.shape[0], 2 * size_big_grid**2 ) )
         return grid2
     infl_mat=circ_array_to_grid( diff[0], diff[1] )
+    s=f"Done: {infl_mat.shape[0]} actuators, {size_big_grid}x{size_big_grid} boxes"
+    print("\n"+s); label1.config(text=s)
     return
     
 
@@ -163,11 +209,65 @@ def do_validate():
     
     return infl_mat
     
+def current_matrix_name():
+    """The influence matrix NextWave loads: MIRROR1_MirrorInfluenceMatrix in the XML named by
+    config.json, looked up as the UI does (a repeated tag gets "1" added, so MIRROR1 is the
+    second <MIRROR>). Falls back to config.json's influence_file."""
+    with open(config_path("config.json")) as f:
+        params = json.load(f)["params"]
+    root = ET.parse(config_path(params["xml_file"])).getroot()
+    seen = []
+    for child in root:
+        group = child.tag
+        if group in seen:
+            group += "1"
+        seen.append(group)
+        if group == "MIRROR1" and "MirrorInfluenceMatrix" in child.attrib:
+            return child.attrib["MirrorInfluenceMatrix"]
+    return params["influence_file"]
+
+def dated_name(name):
+    stem, ext = os.path.splitext(name)
+    sep = "" if stem.endswith("_") else "_"
+    return f"{stem}{sep}{time.strftime('%Y%m%d-%H%M%S')}{ext or '.dat'}"
+
+def pad_to_grid(mat, n_grid):
+    """Centre a (nact, 2*s*s) interleaved matrix in an n_grid x n_grid one, so the new file has
+    the same shape as the current one. Unchanged if it can't be centred exactly."""
+    s = int(round(np.sqrt(mat.shape[1] / 2)))
+    if n_grid <= s or (n_grid - s) % 2:
+        return mat
+    off = (n_grid - s) // 2
+    big = np.zeros((mat.shape[0], n_grid, n_grid, 2))
+    big[:, off:off+s, off:off+s, :] = mat.reshape(mat.shape[0], s, s, 2)
+    return big.reshape(mat.shape[0], 2 * n_grid * n_grid)
+
 def do_replace():
-    # Uses global infl_mat
-    
-    # TODO: Get filename from XML
-    np.savetxt( "/MiniWave/MiniWaveConfiguration/InfluenceMatrix_ALPAO_7.5mm_new.txt", infl_mat )
+    # Uses global infl_mat. Saves next to the current matrix with the date added; never overwrites it.
+    try:
+        infl_mat
+    except NameError:
+        label1.config(text="Run the calibration first")
+        return
+    current = current_matrix_name()
+    mat = infl_mat
+    if current.lower().endswith(".dat") and os.path.exists(config_path(current)):
+        with open(config_path(current)) as f:
+            header = f.readline().split()
+        if len(header) >= 2:
+            mat = pad_to_grid(mat, int(round(np.sqrt(int(header[1])))))
+    new_name = dated_name(current)
+    fname = config_path(new_name)
+    ngrid = mat.shape[1] // 2
+    with open(fname, "w", newline="\n") as f:
+        if new_name.lower().endswith(".dat"):
+            f.write(f"{mat.shape[0]}\t{ngrid}\n") # Header: actuators, boxes in the grid (UI skips it)
+        for row in mat:
+            f.write("\t".join("%.15g" % v for v in row) + "\n")
+    s = f"Saved {new_name}"
+    print(f"{s}\n  in {os.path.abspath(nwpaths.CONFIG_DIR)}\n"
+          f"  To use it, set MirrorInfluenceMatrix=\"{new_name}\" in the XML and restart NextWave.")
+    label1.config(text=s)
 
         
 # 1. Create the main window
@@ -187,6 +287,11 @@ label1 = tk.Label(
     fg="blue"  # Foreground (text) color
 )
 
+settle_frame = tk.Frame(root)
+tk.Label(settle_frame, text="Frames to settle after each poke:").pack(side=tk.LEFT)
+settle_var = tk.StringVar(value=str(SETTLE_FRAMES_DEFAULT))
+tk.Entry(settle_frame, textvariable=settle_var, width=4).pack(side=tk.LEFT)
+
 check_var = tk.BooleanVar()
 check_var.set(True) # Set initial state to unchecked
 
@@ -201,12 +306,13 @@ checkbox = tk.Checkbutton(
 
 label1.pack(pady=5)
 checkbox.pack(pady=5)
+settle_frame.pack(pady=5)
 
 btn_runcal = tk.Button(root, text="Run calibration sequence", command=do_cal)
 btn_runcal.pack(pady=5) 
 btn_runval = tk.Button(root, text="Validate new matrix SVD", command=do_validate)
 btn_runval.pack(pady=5) 
-btn_runrep = tk.Button(root, text="Replace Nextwave matrix with new", command=do_replace)
+btn_runrep = tk.Button(root, text="Save new matrix (current name + date)", command=do_replace)
 btn_runrep.pack(pady=5) 
 
 

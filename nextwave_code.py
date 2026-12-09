@@ -486,6 +486,7 @@ class NextwaveEngine():
             self.influence_inv=self.influence_inv.T
    
             self.condition = sv[0]/sv[self.modes-1]
+            s_used = sv # For the condition # plot
             
         else:
             U, s, V = np.linalg.svd(self.influence, full_matrices=True)
@@ -498,6 +499,7 @@ class NextwaveEngine():
                 s_recip[self.modes:] = 0 # Clear all the modes from x up
                 
             self.condition = s[0]/s[self.modes-1]
+            s_used = s
             self.influence_inv = ( (U * s_recip) @ V[0:97,:] ).T
             
         #self.influence_inv = self.influence_inv.T
@@ -509,15 +511,8 @@ class NextwaveEngine():
         self.nTerms=self.influence.shape[1]
         np.save(output_path('infl_reduced.npy'), self.influence )
        
-        self.ui.offline_dialog.sc.axes.clear();
-        self.ui.offline_dialog.sc.axes.plot(np.arange(len(s))+1, s[0]/s, 'o-')
-        self.ui.offline_dialog.sc.axes.axvline( self.modes, color='r' )
-        self.ui.offline_dialog.sc.axes.set_yscale('log')  # Set x-axis to logarithmic scale
-        
-        self.ui.offline_dialog.sc.axes.set_ylim(0, s[0]/s[s>1e-10][-1]*1.25 )
-        
-        self.ui.offline_dialog.sc.draw()
-        self.ui.offline_dialog.show()
+        # Condition # panel (a dock in the main window; was a pop-up)
+        self.ui.condition_plot.set_singular_values(s_used, self.modes)
 
     def compute_zernikes(self):
         # find slope

@@ -41,4 +41,5 @@ struct shmem_header
 	uint8_t max_frames=NW_MAX_FRAMES;
 	uint64_t timestamps[NW_MAX_FRAMES];
 	uint64_t statuses[NW_MAX_FRAMES];
+	uint64_t ui_heartbeat;
 };

@@ -30,12 +30,12 @@ import logging
 import matplotlib.cm as cmap
 
 from nextwave_code import NextwaveEngine
-from nextwave_ui_create import (createUI as _createUI, QIMAGE_HEIGHT, QIMAGE_WIDTH,
+from nextwave_ui_create import (createUI as _createUI, QIMAGE_HEIGHT, QIMAGE_WIDTH, DOCK_STATE_VERSION, DISPLAY_TOGGLES,
                                MAIN_HEIGHT_WIN, MAIN_WIDTH_WIN,
                                CAM_EXPO_MIN, CAM_EXPO_MAX, CAM_EXPO_STEPS, CAM_GAIN_MIN, CAM_GAIN_MAX)
 from nextwave_sockets import NextwaveSocketComm
 
-from nextwave_widgets import ZernikeDialog, BoxInfoDialog, ActuatorPlot, MyBarWidget, OfflineDialog, IntensityDialogX
+from nextwave_widgets import ZernikeDialog, BoxInfoDialog, ActuatorPlot, MyBarWidget, ConditionDialog, IntensityDialogX, ConditionPlot
 
 from nextwave_midi import nextwave_midi
 
@@ -53,6 +53,7 @@ if USE_JOYSTICK:
 
 WINDOWS=(os.name == 'nt')
 
+import nwpaths
 from nwpaths import config_path, output_path # Config folder (command line) and output folder
 
 def ui_state_file():
@@ -64,7 +65,7 @@ SPOTS_HEIGHT_WIN=768
 SPOTS_WIDTH_WIN=768
 
 # This is used, but should be based on image, not hard-coded:
-SPOTS_WIDTH_WIN_MINIMUM=1024
+SPOTS_WIDTH_WIN_MINIMUM=640 # The spots view scrolls; 1024 made the window wider than a 1920 screen
 
 ARROW_MAGNITUDE=10
 
@@ -97,6 +98,11 @@ class NextWaveMainWindow(QMainWindow):
     self.updater_dm = QTimer(self);
     self.updater_dm.timeout.connect(self.update_ui_dm)
 
+    # Heartbeat to the engine, from this (the UI) thread: if the UI crashes or freezes,
+    # the engine notices and shuts down instead of running on without it
+    self.heartbeat_timer = QTimer(self)
+    self.heartbeat_timer.timeout.connect(self.send_heartbeat)
+
     self.midi1 = nextwave_midi(self)
 
     self.draw_refs = False
@@ -106,6 +112,10 @@ class NextWaveMainWindow(QMainWindow):
     self.draw_crosshair = True
     self.iterative_first=True
     self.draw_pupil=False
+    self.show_profiles = False # Line profiles under the cursor
+    self.profile_xy = None     # Cursor position in image pixels, or None
+    self.spot_pixmap_base = None # Last spot image with overlays, before zoom scaling
+    self.spot_raw = None         # Its pixel values (for the profiles)
     self.draw_predicted=False
     self.box_info = -1
     self.box_info_dlg = BoxInfoDialog("HiINFO",self)
@@ -115,7 +125,9 @@ class NextWaveMainWindow(QMainWindow):
     self.offline_curr=0
     self.chkLoop = QCheckBox("Close AO Loop") # This is needed for engine.mode_init, called in our init. Will be replaced by chkbox widget in our InitUI
 
-    self.offline_dialog = OfflineDialog(self)
+    self.offline_dialog = ConditionDialog(self)
+    # Made here, not in createUI: the engine builds the matrix (and draws this) before initUI
+    self.condition_plot = ConditionPlot()
     #self.dialog_intensityX = IntensityDialogX(self)
 
     self.static = 0;
@@ -223,6 +235,10 @@ class NextWaveMainWindow(QMainWindow):
     self.updater_dm.start(self.get_param("UI","update_rate_dm"))
     self.draw_boxes = self.get_param("UI","show_boxes")
     self.draw_arrows = self.get_param("UI","show_arrows")
+    for attr in self.DISPLAY_TREE_PARAMS: # Settings > Apply: keep the display checkboxes in step
+        chk = getattr(self, "display_checks", {}).get(attr)
+        if chk is not None:
+            chk.blockSignals(True); chk.setChecked(bool(getattr(self, attr))); chk.blockSignals(False)
     self.arrow_length = self.get_param("UI","arrow_length")
     for name, item in self.params["children"]["UI"]["children"].items():
         self.save_ui_state(name, item["value"])
@@ -230,10 +246,43 @@ class NextWaveMainWindow(QMainWindow):
  def toggle_ui_param(self, name):
     # Keyboard toggle of a bool setting: update settings tree too, and remember it
     val = not self.get_param("UI", name)
+    self.set_ui_param(name, val)
+    return val
+
+ def set_ui_param(self, name, val):
     self.set_param("UI", name, val)
     self.p.child("UI", name).setValue(val)
     self.save_ui_state(name, val)
-    return val
+
+ # Offline-only: always start off (the predictions only exist after an offline run)
+ DISPLAY_NOT_REMEMBERED = ("draw_predicted",)
+
+ # Display toggles whose value also lives in the Settings tree (UI group)
+ DISPLAY_TREE_PARAMS = {"draw_boxes": "show_boxes", "draw_arrows": "show_arrows"}
+
+ def set_display(self, attr, val):
+    # One place for every spot-image display toggle: checkbox, keyboard and Settings all come here
+    val = bool(val)
+    setattr(self, attr, val)
+    if attr in self.DISPLAY_TREE_PARAMS:
+        self.set_ui_param(self.DISPLAY_TREE_PARAMS[attr], val)
+    elif attr not in self.DISPLAY_NOT_REMEMBERED:
+        self.save_ui_state("display_" + attr, val)
+    if attr == "show_profiles" and not val:
+        self.profile_xy = None
+    chk = getattr(self, "display_checks", {}).get(attr)
+    if chk is not None and chk.isChecked() != val:
+        chk.blockSignals(True)
+        chk.setChecked(val)
+        chk.blockSignals(False)
+    self.show_spot_pixmap()
+
+ def restore_display_toggles(self):
+    # Remembered on/off for the toggles that aren't in the Settings tree
+    for attr, title, key, tip in DISPLAY_TOGGLES:
+        if (attr not in self.DISPLAY_TREE_PARAMS and attr not in self.DISPLAY_NOT_REMEMBERED
+                and ("display_" + attr) in self.ui_state):
+            self.set_display(attr, self.ui_state["display_" + attr])
 
  def offline_load_image(self):
     ffilt=' Movies (*.avi);; BMP Images (*.bmp);; BMP Directory (*.bmp);; Binary files (*.bin);; files (*.*)'
@@ -414,7 +463,7 @@ class NextWaveMainWindow(QMainWindow):
         painter.drawLines(xlines)
 
     # OFFLINE:
-    if self.draw_predicted: # and self.engine.mode>1:
+    if self.draw_predicted and hasattr(self.engine.offline, "est_x"): # Only exists after an offline run
          pen = QPen(Qt.green, 1.0)
          painter.setPen(pen)
          points_centroids=[QPointF(self.engine.offline.est_x[n],self.engine.offline.est_y[n]) for n in np.arange(self.engine.num_boxes)]
@@ -507,9 +556,10 @@ class NextWaveMainWindow(QMainWindow):
     else:
         self.box_info_dlg.hide()
 
-    pixmap = pixmap.scaled(self.scales[self.scale_num], self.scales[self.scale_num], Qt.KeepAspectRatio)
     self.widget_centrals.setMinimumWidth(SPOTS_WIDTH_WIN_MINIMUM)
-    self.pixmap_label.setPixmap(pixmap)
+    self.spot_pixmap_base = pixmap
+    self.spot_raw = image_pixels
+    self.show_spot_pixmap()
     #print ('%0.2f'%bytez.mean(),end=' ', flush=True);
 
     #s=""
@@ -851,16 +901,12 @@ class NextWaveMainWindow(QMainWindow):
     #  self.label_status0.setText(s)
     
  def do_calibration(self):
-    msgBox = QMessageBox()
-    msgBox.setText("Calibrating");
-    msgBox.title="CalTitle";
-  #QPushButton *btnCancel =  msgBox->addButton( "Cancel", QMessageBox::RejectRole );
-  #msgBox->setAttribute(Qt::WA_DeleteOnClose); // delete pointer after close
-    msgBox.setModal(False);
-    msgBox.show()
-    #msgBox.repaint()
-    #msgBox.update()
-    self.engine.do_calibration(self.calibration_status)
+    # The calibration tool is its own window (calibration.py), working on the shared memory
+    # while NextWave keeps running. Open the loop before running the sequence.
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+    subprocess.Popen([sys.executable, os.path.join(here, "calibration.py"), os.path.abspath(nwpaths.CONFIG_DIR)],
+                     cwd=here)
  
  def slider_metric_changed(self):
     val=self.slider_metric.value()/1000.0
@@ -1087,6 +1133,59 @@ class NextWaveMainWindow(QMainWindow):
     self.cx = x
     self.cy = y
 
+ def show_spot_pixmap(self):
+    # Zoom the last spot image and show it, with the cursor's line profiles on top if on.
+    # Also called on each mouse move, so the profiles follow the cursor between refreshes.
+    if self.spot_pixmap_base is None:
+        return
+    pixmap = self.spot_pixmap_base
+    if self.show_profiles and self.profile_xy is not None and self.spot_raw is not None:
+        pixmap = pixmap.copy()
+        self.draw_profiles(pixmap)
+    pixmap = pixmap.scaled(self.scales[self.scale_num], self.scales[self.scale_num], Qt.KeepAspectRatio)
+    self.pixmap_label.setPixmap(pixmap)
+
+ def draw_profiles(self, pixmap):
+    # Red intensity profiles through the cursor: that row's rising from the cursor's y,
+    # that column's extending right from the cursor's x.
+    raw = self.spot_raw
+    h, w = raw.shape[0], raw.shape[1]
+    x, y = self.profile_xy
+    x = min(max(int(x), 0), w-1)
+    y = min(max(int(y), 0), h-1)
+    amp = 0.15 * min(w, h) / 255.0 # Full scale (255) = 15% of the image
+    painter = QPainter(pixmap)
+    painter.setPen(QPen(Qt.red, 2))
+    row = raw[y, :].astype(float)
+    col = raw[:, x].astype(float)
+    painter.drawPolyline(QtGui.QPolygonF([QPointF(i, y - row[i]*amp) for i in range(w)]))
+    painter.drawPolyline(QtGui.QPolygonF([QPointF(x + col[j]*amp, j) for j in range(h)]))
+    painter.end()
+
+ def spot_image_coords(self, pos):
+    # Mouse position on the spot label -> image pixel (the zoomed pixmap is centred in the label)
+    pm = self.pixmap_label.pixmap()
+    if pm is None or pm.width() == 0 or self.spot_raw is None:
+        return None
+    ox = max(0, (self.pixmap_label.width() - pm.width()) / 2)
+    oy = max(0, (self.pixmap_label.height() - pm.height()) / 2)
+    x = (pos.x() - ox) / pm.width() * self.spot_raw.shape[1]
+    y = (pos.y() - oy) / pm.height() * self.spot_raw.shape[0]
+    if x < 0 or y < 0 or x >= self.spot_raw.shape[1] or y >= self.spot_raw.shape[0]:
+        return None
+    return x, y
+
+ def spot_mouse_moved(self, event):
+    if not self.show_profiles:
+        return
+    self.profile_xy = self.spot_image_coords(event.pos())
+    self.show_spot_pixmap()
+
+ def spot_mouse_left(self, event):
+    if self.profile_xy is not None:
+        self.profile_xy = None
+        self.show_spot_pixmap()
+
  def button_clicked(self, event):
     # Get the geometry of the spot window
     geometry = self.pixmap_label.geometry()
@@ -1144,19 +1243,19 @@ class NextWaveMainWindow(QMainWindow):
         return
     update_search_boxes=False
     if event.key()==ord('A'):
-        self.draw_arrows = self.toggle_ui_param("show_arrows")
+        self.set_display("draw_arrows", not self.draw_arrows)
     elif event.key()==ord('R'):
-        self.draw_refs = not( self.draw_refs )
+        self.set_display("draw_refs", not self.draw_refs)
     elif event.key()==ord('B'):
-        self.draw_boxes = self.toggle_ui_param("show_boxes")
+        self.set_display("draw_boxes", not self.draw_boxes)
     elif event.key()==ord('E'):
-        self.draw_predicted = not( self.draw_predicted )
+        self.set_display("draw_predicted", not self.draw_predicted)
     elif event.key()==ord('C'):
-        self.draw_centroids = not( self.draw_centroids )
+        self.set_display("draw_centroids", not self.draw_centroids)
     elif event.key()==ord('X'):
-        self.draw_crosshair = not( self.draw_crosshair )
+        self.set_display("draw_crosshair", not self.draw_crosshair)
     elif event.key()==ord('P'):
-        self.draw_pupil = not( self.draw_pupil )
+        self.set_display("draw_pupil", not self.draw_pupil)
     elif event.key()==ord('H'):
         self.bar_plot.clamp_current_ylim()
     elif event.key()==ord('+'):
@@ -1233,7 +1332,25 @@ class NextWaveMainWindow(QMainWindow):
  def export_all(self):
     self.engine.offline.export_all_zernikes()
 
+ def reset_dock_layout(self):
+    for dock in self.docks:
+        dock.setFloating(False)
+        dock.show()
+    self.restoreState(self.default_dock_state, DOCK_STATE_VERSION)
+
+ def save_dock_layout(self):
+    if hasattr(self, "docks"):
+        self.save_ui_state("dock_layout", bytes(self.saveState(DOCK_STATE_VERSION).toBase64()).decode())
+
+ def send_heartbeat(self):
+    try:
+        self.engine.comm.send_heartbeat()
+    except Exception as e: # Never let this take the UI down
+        logging.getLogger("ui").warning("Heartbeat failed: %s", e)
+        self.heartbeat_timer.stop()
+
  def close(self):
+    self.save_dock_layout() # Panel arrangement for next time
     if not( self.midi1 is None):
         self.midi1.close()
         self.midi=None
@@ -1341,12 +1458,14 @@ def main():
   if not win.offline_only:
       win.sockets.init()
       win.send_mirror_serial() # The Alpao plugin opens the mirror named in the XML
+      win.heartbeat_timer.start(500)
         
   # Set defaults: TODO: pull from XML
   win.slider_defocus.setValue(1000)
   win.remember_widget(win.slider_aogain, "ao_gain", win.slider_aogain_changed, 50)
   win.remember_widget(win.slider_aorate, "ao_delay", win.slider_aorate_changed)
   win.remember_widget(win.spin_extent, "centroid_extent", win.spin_extent_changed, 5)
+  win.restore_display_toggles()
   win.remember_widget(win.slider_metric, "metric_threshold", win.slider_metric_changed, 200)
   win.remember_widget(win.chkActivateMetric, "metric_active", win.activate_metric)
   win.remember_widget(win.chkKeyboard, "keyboard_enabled", win.do_keyboard_enable, True)

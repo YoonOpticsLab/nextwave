@@ -69,6 +69,12 @@ class NextwaveEngineComm():
         self.shmem_boxes.write(bytez)
         self.shmem_boxes.flush()
 
+    def send_heartbeat(self):
+        # The engine shuts down if this stops changing (UI crashed, killed or frozen)
+        self.heartbeat_count = getattr(self, "heartbeat_count", 0) + 1
+        self.shmem_hdr.seek(self.fields['ui_heartbeat']['bytenum_current'])
+        self.shmem_hdr.write(np.array([self.heartbeat_count], dtype='uint64').tobytes())
+
     def read_mode(self):
         self.shmem_hdr.seek(2) #TODO: get address
         buf=self.shmem_hdr.read(1)
