@@ -276,3 +276,34 @@ def slopes_to_zern(box_centers_norm, box_width_norm,  pupil_radius_mm, box_subse
         zterms_inv = pinv(zterms)
 
         return zpoly,zterms,zterms_inv
+
+
+# Zernike polynomial values (not slopes), for drawing a wavefront map.
+# Standard OSA/ANSI: index j (0=piston), x to the right, y up, unit pupil.
+# NextWave's "zernikes" arrays are OSA without piston: zernikes[k] is OSA j=k+1.
+def osa_n_m(j):
+    n = int(np.ceil((-3 + np.sqrt(9 + 8*j)) / 2))
+    m = 2*j - n*(n + 2)
+    return n, m
+
+def zernike_osa(j, x, y):
+    from math import factorial
+    n, m = osa_n_m(j)
+    am = abs(m)
+    r = np.hypot(x, y)
+    theta = np.arctan2(y, x)
+    radial = np.zeros_like(r)
+    for s in range((n - am)//2 + 1):
+        radial += ((-1)**s * factorial(n - s) /
+                   (factorial(s) * factorial((n + am)//2 - s) * factorial((n - am)//2 - s))) * r**(n - 2*s)
+    norm = np.sqrt(n + 1) if m == 0 else np.sqrt(2*(n + 1))
+    return norm * radial * (np.cos(m*theta) if m >= 0 else np.sin(am*theta))
+
+def wavefront_basis(npix, nterms=MAX_ZERNIKES-1):
+    """(nterms, npix*npix) matrix: row k is OSA j=k+1 on an npix x npix grid over the unit pupil
+    (row 0 of the grid is the top, y=+1). Also returns the in-pupil mask."""
+    c = np.linspace(-1, 1, npix)
+    x, y = np.meshgrid(c, -c)
+    inside = np.hypot(x, y) <= 1.0
+    basis = np.array([zernike_osa(k + 1, x, y).ravel() for k in range(nterms)])
+    return basis, inside

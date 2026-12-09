@@ -578,6 +578,7 @@ class NextWaveMainWindow(QMainWindow):
     if not self.engine.zernikes is None:
      if len(self.engine.zernikes)>0:
       self.show_zernike_plot()
+      self.wavefront_map.set_zernikes(self.engine.zernikes)
 
     if self.chkZonal.isChecked():
         self.engine.do_zonal( int(self.zonal_modes.value()), int(self.zs_for_apply.value()) )

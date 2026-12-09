@@ -11,7 +11,7 @@ import numpy as np
 
 from pyqtgraph.parametertree import ParameterTree
 
-from nextwave_widgets import ActuatorPlot, MyBarWidget
+from nextwave_widgets import ActuatorPlot, MyBarWidget, WavefrontMap
 
 QIMAGE_HEIGHT = 1024
 QIMAGE_WIDTH = 1024
@@ -65,7 +65,7 @@ def createUI(self):
 
     self.widget_displays = QWidget()
     layout=QVBoxLayout(self.widget_displays)
-    layout.addWidget(QGroupBox('Pupil'))
+    layout.addWidget(QGroupBox('Pupil'), 1)
     #layout.addWidget(QGroupBox('DM'))
     self.actuator_plot = ActuatorPlot(self)
     self.actuator_plot.resize(200,200)
@@ -73,7 +73,9 @@ def createUI(self):
     #layout.addWidget(QGroupBox('PSF'))
     #self.ap = pg.plot()
     #self.ap.addItem( self.actuator_plot )
-    layout.addWidget(self.actuator_plot)
+    layout.addWidget(self.actuator_plot, 3)
+    self.wavefront_map = WavefrontMap(self)
+    layout.addWidget(self.wavefront_map, 3)
 
     self.widget_controls = QWidget()
     layout=QVBoxLayout()

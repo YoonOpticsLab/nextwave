@@ -22,6 +22,8 @@ import json
 
 import matplotlib.cm as cmap
 
+import zernike_functions
+
 from nextwave_code import NextwaveEngineComm
 from nextwave_sockets import NextwaveSocketComm
 
@@ -333,6 +335,97 @@ import matplotlib
 matplotlib.use('Qt5Agg') # TODO: Better/more central place for ?
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
+
+class WavefrontMap(QWidget):
+    """Wavefront over the pupil, rebuilt from the measured Zernikes (OSA, microns).
+    Drawn as seen on the spots image: x to the right, y up."""
+    NPIX = 81 # Grid across the pupil
+
+    def __init__(self, ui_parent, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.ui = ui_parent
+        self.basis, self.inside = zernike_functions.wavefront_basis(self.NPIX)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+
+        # Title and options on one row, to keep the widget short
+        row = QHBoxLayout()
+        self.label = QLabel("Wavefront")
+        row.addWidget(self.label, 1)
+        self.chkTilt = QCheckBox("No tilt")
+        self.chkTilt.setToolTip("Remove tip/tilt (OSA 1, 2)")
+        self.chkTilt.setChecked(True)
+        self.chkTilt.stateChanged.connect(self.redraw)
+        row.addWidget(self.chkTilt)
+        self.chkDefocus = QCheckBox("No defocus")
+        self.chkDefocus.setToolTip("Remove defocus (OSA 4)")
+        self.chkDefocus.stateChanged.connect(self.redraw)
+        row.addWidget(self.chkDefocus)
+        layout.addLayout(row)
+
+        self.glw = pg.GraphicsLayoutWidget()
+        self.glw.setBackground(None)
+        self.glw.ci.layout.setContentsMargins(0, 0, 0, 0)
+        self.glw.ci.layout.setSpacing(0)
+        self.view = self.glw.addViewBox(lockAspect=True, enableMouse=False)
+        self.view.invertY(False)
+        self.image = pg.ImageItem(axisOrder='col-major')
+        self.view.addItem(self.image)
+        # Pupil edge
+        t = np.linspace(0, 2*np.pi, 200)
+        half = self.NPIX/2.0
+        self.view.addItem(pg.PlotCurveItem(half + half*np.cos(t), half + half*np.sin(t),
+                                           pen=pg.mkPen((128,128,128), width=1)))
+        self.view.disableAutoRange()
+        self.view.setRange(xRange=(0, self.NPIX), yRange=(0, self.NPIX), padding=0.02)
+        # Thin horizontal colour scale under the map
+        self.glw.nextRow()
+        self.colorbar = pg.ColorBarItem(values=(-1, 1), colorMap=pg.colormap.get('CET-D1'),
+                                        interactive=False, width=8, orientation='horizontal')
+        self.colorbar.setImageItem(self.image)
+        self.glw.addItem(self.colorbar)
+        layout.addWidget(self.glw, 1)
+
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.zernikes = None
+
+    def resizeEvent(self, event):
+        # Keep it about square: no taller than it is wide (leaves room for the DM plot)
+        self.setMaximumHeight(max(150, self.width()))
+        super().resizeEvent(event)
+
+    def sizeHint(self):
+        return QtCore.QSize(300, 300)
+
+    def set_zernikes(self, zernikes):
+        if zernikes is None or len(zernikes) == 0:
+            return
+        self.zernikes = np.array(zernikes, dtype=float)
+        self.redraw()
+
+    def redraw(self):
+        if self.zernikes is None:
+            return
+        z = np.nan_to_num(self.zernikes[:self.basis.shape[0]])
+        if self.chkTilt.isChecked():
+            z[0:2] = 0 # OSA j=1,2
+        if self.chkDefocus.isChecked() and len(z) > 3:
+            z[3] = 0   # OSA j=4
+        w = (z @ self.basis[:len(z)]).reshape(self.NPIX, self.NPIX)
+        vals = w[self.inside]
+        vals = vals - np.mean(vals) # No piston
+        w = w - np.mean(w[self.inside])
+        w[~self.inside] = np.nan
+        rms = np.sqrt(np.mean(vals**2))
+        pv = np.max(vals) - np.min(vals)
+        lim = max(np.max(np.abs(vals)), 1e-3)
+        # Grid row 0 is the top; ImageItem (col-major) wants [x, y] with y going up
+        self.image.setImage(w[::-1, :].T, autoLevels=False)
+        self.colorbar.setLevels((-lim, lim))
+        self.label.setText("Wavefront (µm): RMS %.3f, P-V %.3f" % (rms, pv))
+
 
 class MplCanvas(FigureCanvasQTAgg):
 
