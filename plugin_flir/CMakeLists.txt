@@ -12,7 +12,6 @@ set(SPINNAKER_DIR "C:/Program Files/Teledyne/Spinnaker")
 include_directories(${SPINNAKER_DIR}/include)
 
 include_directories(..)
-include_directories(../../nextwave_include)
 
 # include_directories(${XIMEA_DIR}/_libs/xiAPI)
 include(add_spinnaker.cmake)

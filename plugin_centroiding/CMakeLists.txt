@@ -13,7 +13,6 @@ list(APPEND SOURCES
   LANGUAGES CXX)
 
 include_directories(..)
-include_directories(../../nextwave_include)
 include_directories(${ArrayFire_INCLUDE_DIRS})
 
 if(WIN32)

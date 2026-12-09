@@ -8,7 +8,6 @@ list(APPEND SOURCES
   LANGUAGES CXX)
 
 include_directories(..)
-include_directories(../../nextwave_include)
 
 include_directories("C:/Program Files/Alpao/SDK/Include")
 include_directories(C:/Program Files/Alpao/SDK)

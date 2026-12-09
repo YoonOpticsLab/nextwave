@@ -8,7 +8,6 @@ list(APPEND SOURCES
   LANGUAGES CXX)
 
 include_directories(..)
-include_directories(../../nextwave_include)
 
 add_library(plugin_rawplayer SHARED plugin_rawplayer.cpp ../nextwave_plugin.hpp)
 # Output folder is set once in the top-level CMakeLists.txt.
