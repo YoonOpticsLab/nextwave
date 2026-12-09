@@ -1,0 +1,98 @@
+<Miniwave>
+	<Version 	V="2.0" />
+	<SessionName	name="Right Arm w/ PointGrey Camera (BINNING) and ALPAO mirror" />
+	<!--                           -->
+	<!--PROCESSOR-->
+	<!--                           -->
+	<PROCESSOR 
+		MaxZernikeOrder="10" 
+		AutoRejection="False" />
+	<!--                           -->
+	<!--OPTICS-->
+	<!--                           -->
+	<OPTICS 
+		LaserWavelength="830" 
+		PupilDiameter="5.5" 
+		PupilMagnificationFactor="1.45" 
+		PupilCenterX="512" 
+		PupilCenterY="516" 
+		PupilCoordX="right" 
+		PupilCoordY="top" />
+	<!--                           -->
+	<!--LENSLETS-->
+	<!--                           -->
+	<LENSLETS 
+		LensletPitch="203" 
+		LensletFocalLength="5939" 
+		LensletReference="none" />
+	<!--                           -->
+	<!--CAMERA1-->
+	<!--                           -->
+	<CAMERA1 
+		CameraProvided="True" 
+		CameraDriver="img0|PointGreyCamera.dll|14135985" 
+		CameraPixelPitch="11" 
+		CameraExposure="1" 
+		CameraGain="0"
+		RegionOfInterest="158 234 704 704"
+		BinningMode="3"
+	/>
+	<!--                           -->
+	<!--CAMERA2-->
+	<!--                           -->
+	<CAMERA2 
+		CameraProvided="False" 
+		CameraDriver="img0|NIFramegrabber_DLL.dll|RS_170" 
+		CameraPixelPitch="5.5" 
+		CameraExposure="50" 
+		CameraGain="10" />
+	<!--                           -->
+	<!--DAQIO-->
+	<!--                           -->
+	<DAQIO 
+		DAQIOEnabled="False" 
+		DAQIODriver="PCI_7200|AdlinkDAQ.dll|0" />
+	<!--                           -->
+	<!--Mirror1-->
+	<!--                           -->
+	<MIRROR
+		MirrorProvided="True" 
+		MirrorDriver="ALPAOMirror_DLL.dll|alpaoHSDM97-15-042" 
+		MirrorNumActuators="97" 
+		UseAllActuators="true"
+		MirrorPatternArrayFile="ALPAOActuatorPattern.txt" 
+		MirrorActuatorPitch="1500" 
+		MirrorMagnificationFactor="0.5" 
+		MirrorLoopGain="1" 
+		MirrorLoopBleed="0"
+		MirrorDelay="23"
+		MirrorActuatorAtCenter="-1" 
+		MirrorInfluenceMatrix="InfluenceMatrix_ALPAO_6.5mm_.dat" 
+		MirrorInfluenceMatrixType="Slopes" 
+		MirrorNetworkMode="Server" 
+		MirrorNetworkRemoteIP="127.0.0.1" />
+	<!--                           -->
+	<!--Mirror2-->
+	<!--                           -->
+	<MIRROR
+		MirrorProvided="False" 
+		MirrorDriver="ALPAOMirror_DLL.dll|alpaoHSDM97-15-042" 
+		MirrorNumActuators="97" 
+		MirrorPatternArrayFile="AlpaoActuatorPattern.txt" 
+		MirrorActuatorPitch="1500" 
+		MirrorMagnificationFactor="0.5" 
+		MirrorLoopGain="1" 
+		MirrorLoopBleed="0" 
+		MirrorActuatorAtCenter="-1" 
+		MirrorInfluenceMatrix="InfluenceMatrix_ALPAO_6.5mm_.dat" 
+		MirrorInfluenceMatrixType="Slopes" 
+		MirrorNetworkMode="Client" 
+		MirrorNetworkRemoteIP="127.0.0.1" />
+	<!--                           -->
+	<!--SLOSync-->
+	<!--                           -->
+	<SLOSYNC 
+		SLOSyncEnabled="False" 
+		SLOSyncIPAddress="192.168.82.176" />
+</Miniwave>
+
