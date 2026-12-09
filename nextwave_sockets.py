@@ -83,10 +83,10 @@ class NextwaveSocketComm():
         self.centroiding = SocketComponent(SOCKET_CENTROIDING)
         self.centroiding.init()
 
-        if "plugin_alpao" in self.ui.json_data:
+        if "plugin_alpao" in self.ui.json_data or "plugin_alpao_pci" in self.ui.json_data:
             self.alpao = SocketComponent(SOCKET_ALPAO)
         else:
-            log.info("No plugin_alpao in config: using dummy AO socket")
+            log.info("No plugin_alpao / plugin_alpao_pci in config: using dummy AO socket")
             self.alpao = SocketDummy(SOCKET_ALPAO)
         self.alpao.init()
 
