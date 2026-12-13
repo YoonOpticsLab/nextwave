@@ -83,6 +83,7 @@ class NextwaveEngine():
         self.aorate = 1.0
         self.extent = 5
         self.min_valid = 50 # %: below this, the Zernikes (and the mirror in closed loop) are held
+        self.edge_rings = 0 # Outermost rings of boxes to leave out (loop, reconstructor and Zernike fit)
         self.zernikes_held = False
         self.valid_count = 0
         self.dmfill = 1.0
@@ -273,6 +274,30 @@ class NextwaveEngine():
             print()
         except:
             pass
+        self.mark_edge_omits()
+
+    def mark_edge_omits(self):
+        """Leave out the outermost edge_rings ring(s) of boxes. Their spots are only partly lit, so
+        their centroids shift radially; that shows up as high-order spherical (Z24, Z40, Z60) and the
+        loop would push the mirror to 'correct' it. Same box-corner rule as make_searchboxes."""
+        self.edge_omits = np.zeros(len(self.omits), dtype=bool)
+        if self.edge_rings <= 0 or len(self.omits) != len(getattr(self, "norm_x", [])):
+            return
+        ri = self.pupil_radius_pixel / self.box_spacing_pixel # Pupil radius, in boxes
+        XX = self.norm_x * ri
+        YY = self.norm_y * ri
+        RR = np.sqrt( (XX+0.5*np.sign(XX))**2 + (YY+0.5*np.sign(YY))**2 ) # Outer corner
+        self.edge_omits = RR >= ri - self.edge_rings
+        self.omits[self.edge_omits] = 1
+        print("Edge rings left out: %d -> %d of %d boxes" % (self.edge_rings, self.edge_omits.sum(), len(self.omits)))
+
+    def set_edge_rings(self, n):
+        """Change how many edge rings to leave out, and rebuild what depends on it."""
+        self.edge_rings = int(n)
+        if getattr(self, "num_boxes", 0) and len(self.omits) == self.num_boxes:
+            self.omits = np.zeros(self.num_boxes, dtype='uint8')
+            self.load_omits() # omits.txt + edge rings
+            self.update_searchboxes(send_to_engine=True) # Reconstructor, Zernike fit, engine omits
 
     def do_zonal(self, num_modes, num_zern ):
         # This matches what is shown on the screen
@@ -394,6 +419,15 @@ class NextwaveEngine():
         np.save(output_path('zpoly_20.npy'),zpoly_20)
         np.save(output_path('zpoly_full.npy'),zpoly_full)
 
+        # Zernike fit that ignores omitted boxes (omits.txt, edge rings): refit over the kept boxes
+        # only, with zero weight for the others (rather than filling them in from neighbours)
+        self.zterms_fit = self.zterms_full
+        if len(getattr(self, "omits", [])) == self.num_boxes and np.any(self.omits):
+            keep = np.asarray(self.omits) == 0
+            keep2 = np.concatenate((keep, keep)) # Slope rows: all boxes' first component, then second
+            self.zterms_fit = np.zeros_like(self.zterms_full)
+            self.zterms_fit[:, keep2] = pinv(zpoly_full[keep2])
+
     def apply_zernikes(self,zs,from_dialog=True):
         #print( zs )
         if False:
@@ -465,6 +499,12 @@ class NextwaveEngine():
         
         if len(self.acts_outside)>0:
             self.influence[self.acts_outside,:] = 0 # Zero them out, if any
+
+        # Omitted boxes (omits.txt, edge rings) get no say in the reconstructor: the engine
+        # skips them, so build the inverse as if they weren't there (columns are x,y interleaved)
+        if len(self.omits) == self.influence.shape[1]//2 and np.any(self.omits):
+            om = np.where(self.omits)[0]
+            self.influence[:, np.concatenate((2*om, 2*om+1))] = 0
             
         if self.ao_precondition:
             # New method using Tikhonov preconditioning, etc.
@@ -526,7 +566,8 @@ class NextwaveEngine():
         # nonsense Zernikes, so keep the last good ones, as the engine holds the mirror
         valid = ~(np.isnan(spot_displace_x) | np.isnan(spot_displace_y))
         self.valid_count = int(np.count_nonzero(valid))
-        n_needed = int(np.ceil(self.min_valid/100.0 * self.num_boxes))
+        n_active = self.num_boxes - int(np.count_nonzero(self.omits)) if len(self.omits) == self.num_boxes else self.num_boxes
+        n_needed = int(np.ceil(self.min_valid/100.0 * n_active))
         if self.valid_count == 0 or self.valid_count < n_needed:
             self.zernikes_held = True
             if self.zernikes is None:
@@ -560,7 +601,7 @@ class NextwaveEngine():
 
         # DRC: x and y were switched here 2025/05/29. Hmm, Not so sure 9/14/25
         slope = np.concatenate( (spot_displace_y, spot_displace_x)) * (self.ccd_pixel/self.focal);
-        coeff=np.matmul(self.zterms_full,slope)
+        coeff=np.matmul(getattr(self, "zterms_fit", self.zterms_full),slope) # Omitted boxes: weight 0
         self.zernikes=coeff[zernike_functions.CVS_to_OSA_map[0:len(coeff)]] # Return value will is OSA
 
         self.spot_displace_x = spot_displace_x # debugging

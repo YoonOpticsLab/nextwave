@@ -10,8 +10,8 @@
 	"plugin_alpao_pci": {},
 	
 	"params":
-	{"cx":384,
-    	"cy":509,
+	{"cx":460,
+    	"cy":506,
 		"pupil_diam":5.5,
 		"offline_only":0,
 		"xml_file":"aoRightArmBinning040623.xml",

@@ -35,6 +35,7 @@ using json=nlohmann::json;
 unsigned char buffer[BUF_SIZE];
 
 uint8_t omit_boxes[MAX_BOXES];
+int nOmitted=0; // Boxes the UI leaves out (omits.txt, edge rings): not counted for the min-valid share
 
 uint8_t bDoSubtractBackground=0;
 uint8_t bDoSetBackground=0;
@@ -319,6 +320,9 @@ void rcv_boxes(int width) {
 	// Also receive which boxes to omit
 	memcpy(omit_boxes, pShmemBoxes->centroid_omit, sizeof(pShmemBoxes->centroid_omit[0])*num_boxes);
 	gaf->omits = af::array( num_boxes, omit_boxes).as(b8);
+	nOmitted = 0;
+	for (int i=0; i<num_boxes; i++) nOmitted += (omit_boxes[i] != 0);
+	spdlog::info("Omitted boxes: {} of {}", nOmitted, num_boxes);
 
 	spdlog::info("CEN rcv: {} {} {} {} {} {} {}x{} infl:{}x{} {}",
 		num_boxes, pixel_um, box_size, box_size_float, pupil_radius_um, pupil_radius_pixels,
@@ -554,7 +558,7 @@ int find_centroids_af(unsigned char *buffer, int width, int height) {
   bool bHoldMirror = false;
   {
     int n_valid = (int)dims[0];
-    int n_needed = (int)ceil(fMinValidFraction * num_boxes);
+    int n_needed = (int)ceil(fMinValidFraction * (num_boxes - nOmitted)); // Share of the boxes in use
     static bool hold_logged = false; // Log changes only
     bHoldMirror = (n_valid > 0) && (n_valid < n_needed);
     if (bHoldMirror && !hold_logged) {

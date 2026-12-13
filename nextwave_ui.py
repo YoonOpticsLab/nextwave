@@ -946,6 +946,12 @@ class NextWaveMainWindow(QMainWindow):
  def do_box_background(self):
     self.sockets.centroiding.send(b"K\x00" if self.chkBoxBackground.isChecked() else b"k\x00")
 
+ def spin_edge_rings_changed(self):
+    # New omits -> new reconstructor and Zernike fit; the engine reads boxes/omits on Snap
+    self.engine.set_edge_rings( self.spin_edge_rings.value() )
+    if not self.offline_only and not self.mode_offline:
+        self.engine.mode_snap(reinit=False)
+
  def spin_min_valid_changed(self):
     self.engine.min_valid_set( self.spin_min_valid.value() )
 
@@ -1499,6 +1505,7 @@ def main():
   win.remember_widget(win.spin_extent, "centroid_extent", win.spin_extent_changed, 5)
   win.remember_widget(win.chkBoxBackground, "box_background", win.do_box_background, True)
   win.remember_widget(win.spin_min_valid, "min_valid_percent", win.spin_min_valid_changed, 50)
+  win.remember_widget(win.spin_edge_rings, "edge_rings", win.spin_edge_rings_changed, 1)
   win.restore_display_toggles()
   win.remember_widget(win.slider_metric, "metric_threshold", win.slider_metric_changed, 200)
   win.remember_widget(win.chkActivateMetric, "metric_active", win.activate_metric)

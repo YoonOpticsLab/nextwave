@@ -470,6 +470,17 @@ def createUI(self):
     self.spin_min_valid.setToolTip(self.label_min_valid.toolTip())
     self.spin_min_valid.valueChanged.connect(self.spin_min_valid_changed)
     layout1.addWidget(self.spin_min_valid, y_curr,1)
+    self.label_edge_rings = QLabel("Leave out edge rings:")
+    self.label_edge_rings.setToolTip("Outermost rings of boxes to ignore in the loop and the Zernikes/RMS. "
+                                     "Their spots are partly lit, which gives false high-order spherical "
+                                     "(Z24, Z40, Z60). Changing it re-Snaps.")
+    layout1.addWidget(self.label_edge_rings, y_curr,2)
+    self.spin_edge_rings = QSpinBox()
+    self.spin_edge_rings.setRange(0, 3)
+    self.spin_edge_rings.setValue(1)
+    self.spin_edge_rings.setToolTip(self.label_edge_rings.toolTip())
+    self.spin_edge_rings.valueChanged.connect(self.spin_edge_rings_changed)
+    layout1.addWidget(self.spin_edge_rings, y_curr,3)
     y_curr += 1
 
     ### Tikhanov correction
