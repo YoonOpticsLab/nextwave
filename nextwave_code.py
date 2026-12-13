@@ -527,10 +527,14 @@ class NextwaveEngine():
 
             self.influence_inv=S_inv @ C_w
             self.influence_inv=self.influence_inv.T
-   
-            self.condition = sv[0]/sv[self.modes-1]
-            s_used = sv # For the condition # plot
-            
+
+            # Condition # from the influence matrix itself, as without preconditioning. Not from
+            # sv: those are of D @ S_inv, where the 1e-6 ridge blows piston up by ~1e6, so every
+            # sv[0]/sv ratio came out ~1e6 too big. (Tikhonov also has no sharp mode cut-off.)
+            s_used = np.linalg.svd(self.influence, compute_uv=False)
+            self.condition = s_used[0]/s_used[min(self.modes,len(s_used))-1]
+            cond_note = "Tikhonov α=%g" % alpha
+
         else:
             U, s, V = np.linalg.svd(self.influence, full_matrices=True)
             s_recip = 1/s
@@ -541,8 +545,9 @@ class NextwaveEngine():
             if self.modes < len(s):
                 s_recip[self.modes:] = 0 # Clear all the modes from x up
                 
-            self.condition = s[0]/s[self.modes-1]
+            self.condition = s[0]/s[min(self.modes,len(s))-1]
             s_used = s
+            cond_note = ""
             self.influence_inv = ( (U * s_recip) @ V[0:97,:] ).T
             
         #self.influence_inv = self.influence_inv.T
@@ -555,7 +560,7 @@ class NextwaveEngine():
         np.save(output_path('infl_reduced.npy'), self.influence )
        
         # Condition # panel (a dock in the main window; was a pop-up)
-        self.ui.condition_plot.set_singular_values(s_used, self.modes)
+        self.ui.condition_plot.set_singular_values(s_used, self.modes, cond_note)
 
     def compute_zernikes(self):
         # find slope

@@ -563,6 +563,21 @@ class WavefrontMap(QWidget):
         self.label.setText("Wavefront (µm): RMS %.3f, P-V %.3f" % (rms, pv))
 
 
+class PlainLogAxis(pg.AxisItem):
+    """Log-scale axis labelled with plain numbers (1, 10, 200, 5000) instead of 10^x."""
+    def logTickStrings(self, values, scale, spacing):
+        out = []
+        for v in values:
+            x = 10 ** (v * scale) if np.isfinite(v) else np.nan
+            if not np.isfinite(x):
+                out.append("")
+            elif x >= 10:
+                out.append("{:,.0f}".format(x))
+            else:
+                out.append("{:.3g}".format(x))
+        return out
+
+
 class ConditionPlot(QWidget):
     """Singular values of the influence matrix as s[0]/s (condition number by mode count),
     with the number of modes in use marked. Redrawn when the matrix is rebuilt."""
@@ -574,7 +589,7 @@ class ConditionPlot(QWidget):
         layout.setSpacing(2)
         self.label = QLabel("Condition #: (rebuild the matrix)")
         layout.addWidget(self.label)
-        self.plot = pg.PlotWidget()
+        self.plot = pg.PlotWidget(axisItems={'left': PlainLogAxis(orientation='left')})
         self.plot.setBackground(None)
         self.plot.setLogMode(x=False, y=True)
         self.plot.setLabel('bottom', 'Modes')
@@ -589,7 +604,9 @@ class ConditionPlot(QWidget):
     def sizeHint(self):
         return QtCore.QSize(300, 220)
 
-    def set_singular_values(self, s, modes):
+    def set_singular_values(self, s, modes, note=""):
+        """s: singular values of the influence matrix. note: e.g. "Tikhonov α=0.01" (the
+        reconstructor then weights modes smoothly rather than cutting at `modes`)."""
         s = np.asarray(s, dtype=float)
         s = s[s > 1e-10]
         if len(s) == 0:
@@ -602,7 +619,10 @@ class ConditionPlot(QWidget):
         self.curve.setData(modes_x[shown], ratio[shown]) # Axes autoscale to what's shown
         self.modes_line.setValue(modes)
         cond = ratio[min(modes, len(s)) - 1]
-        self.label.setText("Condition #: %.1f with %d of %d modes" % (cond, modes, len(s)))
+        text = "Condition #: %.1f with %d of %d modes" % (cond, modes, len(s))
+        if note:
+            text += " (%s)" % note
+        self.label.setText(text)
 
 
 class RMSHistory(QWidget):
