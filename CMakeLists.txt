@@ -80,6 +80,7 @@ else()
     add_subdirectory(plugin_alpao)
     add_subdirectory(plugin_alpao_pci)
     add_subdirectory(plugin_flir)
+    add_subdirectory(plugin_goldeye)
 endif()
 
 # add_subdirectory(plugin_ximea)
@@ -101,7 +102,7 @@ else()
 endif()
 
 # Every target that pulls in nextwave_plugin.cpp / socket.cpp / engine.cpp uses these libraries.
-foreach(boost_target engine plugin_alpao plugin_alpao_pci plugin_flir plugin_rawplayer plugin_ximea plugin_fileplayer plugin_centroiding)
+foreach(boost_target engine plugin_alpao plugin_alpao_pci plugin_flir plugin_goldeye plugin_rawplayer plugin_ximea plugin_fileplayer plugin_centroiding)
   if(TARGET ${boost_target})
     nextwave_use_deps(${boost_target})
   endif()
