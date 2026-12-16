@@ -1,8 +1,5 @@
 {
-    "plugin_flir":
-    {"mode": "inline",
-     "type": "generator",
-     "filename": "../shifted.bin"},
+    "plugin_goldeye": {},
 
     "plugin_centroiding":
     {"method": "single_pass"},
@@ -10,10 +7,10 @@
 	"plugin_alpao_pci": {},
 	
 	"params":
-	{"cx":460,
-    	"cy":506,
-		"pupil_diam":5.5,
+	{"cx":322,
+    	"cy":251,
+		"pupil_diam":5.1,
 		"offline_only":0,
-		"xml_file":"aoRightArmBinning040623.xml",
+		"xml_file":"aoRightArm-ingaas.xml",
 		"influence_file":"InfluenceMatrix_ALPAO_6.5mm_.dat"}
 }

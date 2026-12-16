@@ -120,6 +120,11 @@ class NextwaveEngine():
         self.box_um =    self.ui.get_param_xml("LENSLETS_LensletPitch")
         self.ccd_pixel = self.ui.get_param_xml("CAMERA1_CameraPixelPitch")
         self.pupil_diam =self.ui.get_param_xml("OPTICS_PupilDiameter")
+        # config.json's "pupil_diam" wins over the XML's OPTICS_PupilDiameter (and the UI's pupil box,
+        # passed as an override by Init, wins over both)
+        config_pupil = getattr(self.ui, "pupil_diam", None)
+        if config_pupil is not None:
+            self.pupil_diam = float(config_pupil)
         self.pupil_mag =self.ui.get_param_xml("OPTICS_PupilMagnificationFactor")
 
         if overrides:
@@ -581,6 +586,8 @@ class NextwaveEngine():
             self.zernikes_held = True
             if self.zernikes is None:
                 self.zernikes = np.zeros(len(self.zterms_full)) # Nothing good yet
+            if getattr(self, "mean_displacements", None) is None:
+                self.mean_displacements = [0.0, 0.0] # Nothing good yet (the UI shows it every update)
             return
         self.zernikes_held = False
         self.valid_boxes = valid # The boxes behind these Zernikes (held ones keep their old mask)
@@ -663,7 +670,7 @@ class NextwaveEngine():
             problem = ("Pupil size doesn't match the influence matrix: %d search boxes, but the "
                        "matrix (%dx%d grid) has %d boxes inside this pupil.\n\n"
                        "Pupil: %.3f mm (radius %.2f boxes). The matrix's grid holds a radius of "
-                       "about %.1f boxes. Check OPTICS_PupilDiameter / PupilMagnificationFactor in "
+                       "about %.1f boxes. Check pupil_diam in config.json (or OPTICS_PupilDiameter) / PupilMagnificationFactor in "
                        "the XML, or recalibrate at this pupil size."
                        % (n_sb, grid_n, grid_n, n_infl, self.pupil_radius_mm*2, ri, grid_n/2.0))
         elif not (np.allclose(sb_x, infl_x) and np.allclose(sb_y, infl_y)):

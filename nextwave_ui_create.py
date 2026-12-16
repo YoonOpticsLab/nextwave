@@ -177,7 +177,7 @@ def createUI(self):
     btnD.clicked.connect(lambda: self.move_center(0,1) )
     layout1.addWidget(btnD, y_curr,5)
     lbl = QLabel("Pupil at eye (mm):")
-    lbl.setToolTip("Pupil diameter at the eye, as OPTICS_PupilDiameter in the XML. The boxes cover it times OPTICS_PupilMagnificationFactor on the lenslets.")
+    lbl.setToolTip("Pupil diameter at the eye: pupil_diam in config.json, else OPTICS_PupilDiameter in the XML. The boxes cover it times OPTICS_PupilMagnificationFactor on the lenslets.")
     layout1.addWidget(lbl, y_curr,0)
     self.line_pupil_diam = QLineEdit()
     self.line_pupil_diam.setMaxLength(6)
