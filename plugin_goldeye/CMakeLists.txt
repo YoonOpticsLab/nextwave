@@ -17,7 +17,8 @@ endif()
 
 add_library(plugin_goldeye SHARED plugin_goldeye.cpp ../nextwave_plugin.hpp)
 target_include_directories(plugin_goldeye PRIVATE .. ${VMBC_INCLUDE_DIR})
-target_link_libraries(plugin_goldeye ${VMBC_LIBRARY})
-# VmbC.dll is loaded from Vimba X's api/bin folder (on PATH after runonce.bat, or the installer's PATH entry).
+target_link_libraries(plugin_goldeye ${VMBC_LIBRARY} delayimp)
+# VmbC.dll is delay-loaded: init() loads it from %VIMBA_X_HOME%\api\bin, so Vimba X needn't be on PATH.
+target_link_options(plugin_goldeye PRIVATE "/DELAYLOAD:VmbC.dll")
 
 # Output folder is set once in the top-level CMakeLists.txt.

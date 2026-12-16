@@ -1,0 +1,16 @@
+{
+    "plugin_flir": {},
+	
+    "plugin_centroiding":
+    {"method": "single_pass"},
+	
+	"plugin_alpao_pci": {},
+	
+	"params":
+	{"cx":460,
+    	"cy":506,
+		"pupil_diam":5.0,
+		"offline_only":0,
+		"xml_file":"aoRightArmBinning040623.xml",
+		"influence_file":"InfluenceMatrix_ALPAO_6.5mm_.dat"}
+}

@@ -399,6 +399,27 @@ static int open_camera(const std::string& wanted)
 
 static void close_camera(void);
 
+// VmbC.dll is delay-loaded (see CMakeLists.txt): load it here, before any Vmb call, from PATH if it's
+// there, otherwise from Vimba X's install folder (VIMBA_X_HOME). Its own DLLs sit beside it in api\bin.
+static bool load_vmbc(void)
+{
+  if (GetModuleHandleA("VmbC.dll") != NULL || LoadLibraryA("VmbC.dll") != NULL)
+    return true;
+  char home[MAX_PATH] = "";
+  DWORD n = GetEnvironmentVariableA("VIMBA_X_HOME", home, MAX_PATH);
+  if (n == 0 || n >= MAX_PATH) {
+    spdlog::error("Goldeye: VmbC.dll not on PATH and VIMBA_X_HOME is not set. Is Vimba X installed?");
+    return false;
+  }
+  std::string path = std::string(home) + "\\api\\bin\\VmbC.dll";
+  if (LoadLibraryExA(path.c_str(), NULL, LOAD_WITH_ALTERED_SEARCH_PATH) == NULL) {
+    spdlog::error("Goldeye: can't load {} (Windows error {})", path, (unsigned long)GetLastError());
+    return false;
+  }
+  spdlog::info("Goldeye: loaded {}", path);
+  return true;
+}
+
 static int init_camera(const char* params);
 
 DECL init(const char* params)
@@ -434,6 +455,9 @@ static int init_camera(const char* params)
   } catch (std::exception& e) {
     spdlog::warn("Goldeye: bad setting: {}", e.what());
   }
+
+  if (!load_vmbc())
+    return -1;
 
   VmbVersionInfo_t ver;
   if (VmbVersionQuery(&ver, sizeof(ver)) == VmbErrorSuccess)

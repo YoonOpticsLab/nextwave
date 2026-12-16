@@ -194,7 +194,8 @@ class NextWaveMainWindow(QMainWindow):
 
     self.cx=self.json_data["params"]["cx"]
     self.cy=self.json_data["params"]["cy"]
-    self.pupil_diam=self.json_data["params"]["pupil_diam"]
+    # Pupil diameter at the eye (mm). Optional: if left out, OPTICS_PupilDiameter in the XML is used
+    self.pupil_diam=self.json_data["params"].get("pupil_diam")
     self.offline_only=self.json_data["params"]["offline_only"]
 
     self.params = [

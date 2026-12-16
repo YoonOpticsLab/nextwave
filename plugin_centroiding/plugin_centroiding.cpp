@@ -192,19 +192,22 @@ struct shmem_header* pShmem; // = (struct shmem_header*) shmem_region1.get_addre
 
 void init_buffers(int width, int height, int box_size, int nboxes) {
   // Precompute indexing arrays for weighted average
+	// Same layout as gaf->im after its transpose: height rows (y) x width columns (x), column major.
+	// (Was width x height with stride width: only right for square images. A non-square camera,
+	// e.g. 640x512, then failed in im * im_xcoor with an ArrayFire size mismatch.)
 	for (int x=0; x<width; x++) {
 		for (int y=0; y<height; y++) {
-			fbuffer[x*width+y]=(float)x;
+			fbuffer[x*height+y]=(float)x;
 		}
 	}
-	gaf->im_xcoor=af::array(width, height, fbuffer); // wedth and hight sietched? TODO
+	gaf->im_xcoor=af::array(height, width, fbuffer);
 
 	for (int x=0; x<width; x++) {
 		for (int y=0; y<height; y++) {
-			fbuffer[x*width+y]=(float)y;
+			fbuffer[x*height+y]=(float)y;
 		}
 	}
-	gaf->im_ycoor=af::array(width, height, fbuffer);
+	gaf->im_ycoor=af::array(height, width, fbuffer);
     gaf->new_dims=af::dim4(box_size*box_size,nboxes); // AF stacks the boxes, so do this to reshape for easier sum reduction
 
 	if (!bBackgroundSet) {
@@ -384,7 +387,7 @@ int find_centroids_af(unsigned char *buffer, int width, int height) {
   if (autoBack>=0) {
 	// Setting a mean singleton for the entire image (e.g. mode of any spot image)
     gaf->im_background = af::array(width, height, buffer).as(f64);
-    gaf->im_background = gaf->im_background * 0 + autoBack;
+    gaf->im_background = af::transpose( gaf->im_background ) * 0 + autoBack; // Same shape as gaf->im
     gaf->im_background/= 255.0;
     autoBack = -1;
   }
