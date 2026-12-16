@@ -483,6 +483,15 @@ def createUI(self):
     layout1.addWidget(self.spin_edge_rings, y_curr,3)
     y_curr += 1
 
+    ### Zernike fit: only boxes with a spot, or fill the others from their neighbours
+    self.chkFitValidOnly = QCheckBox("Fit Zernikes to valid boxes only")
+    self.chkFitValidOnly.setToolTip("On: boxes with no valid spot get zero weight in the Zernike fit (and so "
+                                    "in the RMS). Off: they are filled in from their neighbours, as before.")
+    self.chkFitValidOnly.setChecked(True)
+    self.chkFitValidOnly.stateChanged.connect(self.do_fit_valid_only)
+    layout1.addWidget(self.chkFitValidOnly, y_curr,0,1,2)
+    y_curr += 1
+
     ### Tikhanov correction
     self.chkAOPrecondition = QCheckBox("AO Tikhonov Precondition")
     self.chkAOPrecondition.setChecked(True)

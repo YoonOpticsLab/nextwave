@@ -578,7 +578,19 @@ class NextWaveMainWindow(QMainWindow):
         # RMS history: one point per new set of Zernikes (not per refresh, so idle stays idle)
         if not np.array_equal(self.engine.zernikes, getattr(self, "_rms_last_zernikes", None), equal_nan=True):
             self._rms_last_zernikes = np.array(self.engine.zernikes, copy=True)
-            self.rms_history.add(rms, rms5p)
+            z = np.asarray(self.engine.zernikes, dtype=float) # OSA j=1.. (index 0 is j=1)
+            rms_lo = np.sqrt(np.nansum(z[2:5]**2)) # j=3-5: astigmatism, defocus
+            rms_wf = self.wavefront_map.rms_of(z)
+            rms_wfv = np.nan
+            eng = self.engine
+            vb = getattr(eng, "valid_boxes", None)
+            if vb is not None and len(vb) == len(eng.norm_x):
+                keep = np.asarray(vb, dtype=bool)
+                if len(getattr(eng, "omits", [])) == len(keep):
+                    keep = keep & (np.asarray(eng.omits) == 0)
+                # Box centres in the Zernike fit's frame: unit pupil, y up (the fit uses -norm_y)
+                rms_wfv = self.wavefront_map.rms_at(z, eng.norm_x[keep], -eng.norm_y[keep])
+            self.rms_history.add(all=rms, lo=rms_lo, ho=rms5p, wf=rms_wf, wfv=rms_wfv)
         left_chars=15
         # Too few valid boxes: the values are the last good ones; show that by colour only, so the text
         # doesn't jump around
@@ -951,6 +963,9 @@ class NextWaveMainWindow(QMainWindow):
     self.engine.set_edge_rings( self.spin_edge_rings.value() )
     if not self.offline_only and not self.mode_offline:
         self.engine.mode_snap(reinit=False)
+
+ def do_fit_valid_only(self):
+    self.engine.fit_valid_only = self.chkFitValidOnly.isChecked()
 
  def spin_min_valid_changed(self):
     self.engine.min_valid_set( self.spin_min_valid.value() )
@@ -1505,11 +1520,14 @@ def main():
   win.remember_widget(win.spin_extent, "centroid_extent", win.spin_extent_changed, 5)
   win.remember_widget(win.chkBoxBackground, "box_background", win.do_box_background, True)
   win.remember_widget(win.spin_min_valid, "min_valid_percent", win.spin_min_valid_changed, 50)
+  win.remember_widget(win.chkFitValidOnly, "fit_valid_only", win.do_fit_valid_only, True)
   win.remember_widget(win.spin_edge_rings, "edge_rings", win.spin_edge_rings_changed, 1)
   win.restore_display_toggles()
   win.remember_widget(win.slider_metric, "metric_threshold", win.slider_metric_changed, 200)
   win.remember_widget(win.chkActivateMetric, "metric_active", win.activate_metric)
   win.remember_widget(win.chkKeyboard, "keyboard_enabled", win.do_keyboard_enable, True)
+  for key, chk in win.rms_history.chks.items(): # RMS history: which series are shown
+      win.remember_widget(chk, "rms_show_" + key, win.rms_history.redraw)
   win.remember_widget(win.slider_gain, "camera_gain", win.slider_gain_changed)
   win.slider_dmfill.setValue(1000)
   

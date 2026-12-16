@@ -536,15 +536,44 @@ class WavefrontMap(QWidget):
         self.zernikes = np.array(zernikes, dtype=float)
         self.redraw()
 
-    def redraw(self):
-        if self.zernikes is None:
-            return
-        z = np.nan_to_num(self.zernikes[:self.basis.shape[0]])
+    def wavefront(self, zernikes):
+        """The wavefront grid (NPIX x NPIX, microns) for these Zernikes, with this panel's
+        "No tilt" / "No defocus" options applied."""
+        z = np.nan_to_num(np.array(zernikes, dtype=float)[:self.basis.shape[0]])
         if self.chkTilt.isChecked():
             z[0:2] = 0 # OSA j=1,2
         if self.chkDefocus.isChecked() and len(z) > 3:
             z[3] = 0   # OSA j=4
-        w = (z @ self.basis[:len(z)]).reshape(self.NPIX, self.NPIX)
+        return (z @ self.basis[:len(z)]).reshape(self.NPIX, self.NPIX)
+
+    def rms_of(self, zernikes):
+        """RMS (microns, piston removed) of the wavefront as this panel shows it."""
+        vals = self.wavefront(zernikes)[self.inside]
+        return float(np.sqrt(np.mean((vals - np.mean(vals))**2)))
+
+    def rms_at(self, zernikes, x, y):
+        """RMS (microns, piston removed) of the same wavefront (same No tilt / No defocus options),
+        sampled only at the points x, y (unit pupil, y up), e.g. the centres of the valid boxes."""
+        x = np.asarray(x, dtype=float)
+        y = np.asarray(y, dtype=float)
+        if len(x) < 2:
+            return np.nan
+        z = np.nan_to_num(np.array(zernikes, dtype=float)[:self.basis.shape[0]])
+        if self.chkTilt.isChecked():
+            z[0:2] = 0
+        if self.chkDefocus.isChecked() and len(z) > 3:
+            z[3] = 0
+        key = (len(z), x.tobytes(), y.tobytes())
+        if key != getattr(self, "_pts_key", None): # Basis at the points; boxes rarely move
+            self._pts_basis = np.array([zernike_functions.zernike_osa(k + 1, x, y) for k in range(len(z))])
+            self._pts_key = key
+        vals = z @ self._pts_basis
+        return float(np.sqrt(np.mean((vals - np.mean(vals))**2)))
+
+    def redraw(self):
+        if self.zernikes is None:
+            return
+        w = self.wavefront(self.zernikes)
         vals = w[self.inside]
         vals = vals - np.mean(vals) # No piston
         w = w - np.mean(w[self.inside])
@@ -626,17 +655,30 @@ class ConditionPlot(QWidget):
 
 
 class RMSHistory(QWidget):
-    """Wavefront RMS over time (microns): RMS from OSA j=3 (tilt excluded) and higher-order
-    RMS from j=6. One point per new set of Zernikes; x is seconds before now."""
+    """Wavefront RMS over time (microns), one point per new set of Zernikes; x is seconds before
+    now. Series (checkboxes pick which are shown):
+      All:  RMS from OSA j=3 on (tilt excluded)
+      LO:   low order, OSA j=3-5 (astigmatism and defocus)
+      HO:   higher order, OSA j=6 on
+      WF:   RMS of the wavefront panel's map (follows its "No tilt" / "No defocus" options)
+      WF valid: the same wavefront, sampled only at the valid boxes' centres"""
     MAX_POINTS = 50000 # ~2.7 h at 5 updates/s
+    # key, legend name, tooltip, colour, shown by default
+    SERIES = [
+        ("all", "All", "RMS from OSA j=3 on (tilt excluded)", (40, 90, 200), True),
+        ("lo",  "LO",  "Low order: OSA j=3-5 (astigmatism, defocus)", (40, 160, 70), False),
+        ("ho",  "HO",  "Higher order: OSA j=6 on", (220, 120, 20), True),
+        ("wf",  "WF",  "RMS of the wavefront map (with its No tilt / No defocus options)", (150, 60, 170), False),
+        ("wfv", "WF valid", "RMS of the same wavefront, taken only at the centres of the valid "
+                "(spot found, not left out) boxes", (200, 50, 90), False),
+    ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         import collections, time
         self._time = time
         self.t = collections.deque(maxlen=self.MAX_POINTS)
-        self.rms = collections.deque(maxlen=self.MAX_POINTS)
-        self.horms = collections.deque(maxlen=self.MAX_POINTS)
+        self.data = {key: collections.deque(maxlen=self.MAX_POINTS) for key, *_ in self.SERIES}
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -656,45 +698,76 @@ class RMSHistory(QWidget):
         row.addWidget(btn)
         layout.addLayout(row)
 
+        # Which series to show
+        row_chk = QHBoxLayout()
+        row_chk.addWidget(QLabel("Show:"))
+        self.chks = {}
+        for key, name, tip, color, default in self.SERIES:
+            chk = QCheckBox(name)
+            chk.setToolTip(tip)
+            chk.setChecked(default)
+            chk.setStyleSheet("QCheckBox { color: rgb(%d,%d,%d); }" % color)
+            chk.stateChanged.connect(self.redraw)
+            row_chk.addWidget(chk)
+            self.chks[key] = chk
+        row_chk.addStretch(1)
+        layout.addLayout(row_chk)
+
         self.plot = pg.PlotWidget()
         self.plot.setBackground(None)
         self.plot.showGrid(x=True, y=True, alpha=0.3)
         self.plot.setLabel('bottom', 'Seconds ago')
         self.plot.setLabel('left', 'µm')
         self.plot.addLegend(offset=(5, 5))
-        self.curve_rms = self.plot.plot([], [], pen=pg.mkPen((40, 90, 200), width=1.5), name="RMS")
-        self.curve_horms = self.plot.plot([], [], pen=pg.mkPen((220, 120, 20), width=1.5), name="HO RMS")
+        self.curves = {key: self.plot.plot([], [], pen=pg.mkPen(color, width=1.5), name=name)
+                       for key, name, tip, color, default in self.SERIES}
         layout.addWidget(self.plot, 1)
 
     def sizeHint(self):
         return QtCore.QSize(300, 220)
 
-    def add(self, rms, horms):
-        if not (np.isfinite(rms) and np.isfinite(horms)):
+    def add(self, **values):
+        """add(all=..., lo=..., ho=..., wf=...). A missing or non-finite value is stored as NaN
+        (a gap in that line)."""
+        if not any(np.isfinite(values.get(key, np.nan)) for key in self.data):
             return
         self.t.append(self._time.monotonic())
-        self.rms.append(rms)
-        self.horms.append(horms)
+        for key, dq in self.data.items():
+            v = values.get(key, np.nan)
+            dq.append(float(v) if v is not None else np.nan)
         if self.isVisible():
             self.redraw()
 
     def clear(self):
-        self.t.clear(); self.rms.clear(); self.horms.clear()
+        self.t.clear()
+        for dq in self.data.values():
+            dq.clear()
         self.redraw()
 
     def redraw(self):
         window = self.spin_window.value()
         if len(self.t) == 0:
-            self.curve_rms.setData([], []); self.curve_horms.setData([], [])
+            for curve in self.curves.values():
+                curve.setData([], [])
             self.label.setText("RMS (µm)")
             return
         t = np.fromiter(self.t, float)
         keep = t >= t[-1] - window
         x = t[keep] - self._time.monotonic()
-        self.curve_rms.setData(x, np.fromiter(self.rms, float)[keep])
-        self.curve_horms.setData(x, np.fromiter(self.horms, float)[keep])
+        parts = []
+        for key, name, tip, color, default in self.SERIES:
+            curve = self.curves[key]
+            if self.chks[key].isChecked():
+                y = np.fromiter(self.data[key], float)[keep]
+                curve.setData(x, y, connect="finite")
+                curve.show()
+                last = self.data[key][-1]
+                if np.isfinite(last):
+                    parts.append("%s %.3f" % (name, last))
+            else:
+                curve.hide()
         self.plot.setXRange(-window, 0, padding=0.01)
-        self.label.setText("RMS %.3f µm, HO RMS %.3f µm" % (self.rms[-1], self.horms[-1]))
+        self.label.setText("RMS (µm): " + ", ".join(parts) if parts else "RMS (µm)")
 
 
 class MplCanvas(FigureCanvasQTAgg):

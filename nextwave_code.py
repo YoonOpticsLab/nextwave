@@ -86,6 +86,8 @@ class NextwaveEngine():
         self.edge_rings = 0 # Outermost rings of boxes to leave out (loop, reconstructor and Zernike fit)
         self.zernikes_held = False
         self.valid_count = 0
+        self.valid_boxes = None # Bool per box from the last compute_zernikes (spot found)
+        self.fit_valid_only = True # Zernikes from valid boxes only (else invalid ones filled from neighbours)
         self.dmfill = 1.0
         self.omits = np.zeros( 0, dtype='uint8' ) # Need to do early
         
@@ -421,6 +423,8 @@ class NextwaveEngine():
 
         # Zernike fit that ignores omitted boxes (omits.txt, edge rings): refit over the kept boxes
         # only, with zero weight for the others (rather than filling them in from neighbours)
+        self.zpoly_full = zpoly_full
+        self._zt_valid_key = None # Cache for zterms_for_valid
         self.zterms_fit = self.zterms_full
         if len(getattr(self, "omits", [])) == self.num_boxes and np.any(self.omits):
             keep = np.asarray(self.omits) == 0
@@ -579,6 +583,7 @@ class NextwaveEngine():
                 self.zernikes = np.zeros(len(self.zterms_full)) # Nothing good yet
             return
         self.zernikes_held = False
+        self.valid_boxes = valid # The boxes behind these Zernikes (held ones keep their old mask)
 
         # Not sure whether should do this:
         # DRC: I am restoring this on 2026/03/06 (!) Breaking?
@@ -606,13 +611,37 @@ class NextwaveEngine():
 
         # DRC: x and y were switched here 2025/05/29. Hmm, Not so sure 9/14/25
         slope = np.concatenate( (spot_displace_y, spot_displace_x)) * (self.ccd_pixel/self.focal);
-        coeff=np.matmul(getattr(self, "zterms_fit", self.zterms_full),slope) # Omitted boxes: weight 0
+        zterms = getattr(self, "zterms_fit", self.zterms_full) # Omitted boxes: weight 0
+        if self.fit_valid_only:
+            zterms = self.zterms_for_valid(valid, zterms) # Invalid boxes: weight 0 too (not neighbour fills)
+        coeff=np.matmul(zterms,slope)
         self.zernikes=coeff[zernike_functions.CVS_to_OSA_map[0:len(coeff)]] # Return value will is OSA
 
         self.spot_displace_x = spot_displace_x # debugging
         self.spot_displace_y = spot_displace_y
         self.slope = slope
         #print ("CompZ spot means:",np.mean(self.spot_displace_x), np.mean(self.spot_displace_y))
+
+    def zterms_for_valid(self, valid, zterms_default):
+        """Zernike fit matrix that uses only the valid, non-omitted boxes (weight 0 for the rest).
+        Cached for the last set of boxes, since it often stays the same from frame to frame."""
+        zpoly = getattr(self, "zpoly_full", None)
+        if zpoly is None or len(valid) != self.num_boxes:
+            return zterms_default
+        all_kept = np.ones(self.num_boxes, dtype=bool)
+        if len(getattr(self, "omits", [])) == self.num_boxes:
+            all_kept = (np.asarray(self.omits) == 0)
+        keep = np.asarray(valid, dtype=bool) & all_kept
+        if np.array_equal(keep, all_kept):
+            return zterms_default # Nothing missing beyond the omits
+        key = keep.tobytes()
+        if key != self._zt_valid_key:
+            keep2 = np.concatenate((keep, keep)) # Slope rows: all boxes' first component, then second
+            zt = np.zeros_like(self.zterms_full)
+            zt[:, keep2] = pinv(zpoly[keep2])
+            self._zt_valid = zt
+            self._zt_valid_key = key
+        return self._zt_valid
 
     def check_influence_matches_boxes(self, filename, grid_n, infl_x, infl_y):
         """The realtime engine multiplies the slopes of box i by row i of the reconstructor, so the
